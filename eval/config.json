@@ -1,0 +1,23 @@
+{
+  "schema": "measurenow.eval-config.v1",
+  "_readme": "Every threshold below is PROPOSED, not frozen. Source: 06-dataset-acceptance-plan.md. status TBD means 06 gives no number: the value is null and nothing is evaluated against it. The owner has said a few percent of area error is acceptable; that is context, not a number, and is not used as a threshold. Changing a status to FROZEN is a decision for the owner, not for this harness.",
+  "roof_classes": ["gable", "hip", "l_shape", "complex"],
+  "gate_roof_class": "gable",
+  "thresholds": {
+    "area_median_abs_pct_max": {"value": 3.0, "status": "PROPOSED", "unit": "% of truth", "source": "06 header and G-Release / G-Manual: median absolute total-area error <= 3%. 06's header calls the final-manual 3% release target owner-approved (Dec 1 2026) but section 4 lists the gates as proposed; kept PROPOSED here until the owner freezes it"},
+    "area_median_abs_pct_stretch": {"value": 1.0, "status": "PROPOSED", "unit": "% of truth", "source": "06 G-Stretch: median <= 1%, tracked, not a release blocker unless the owner says so"},
+    "area_p90_abs_pct_max": {"value": 5.0, "status": "PROPOSED", "unit": "% of truth", "source": "06 header and G-Release / G-Manual: P90 <= 5%"},
+    "edge_tolerance_abs_ft": {"value": 1.0, "status": "PROPOSED", "unit": "ft", "source": "06 section 3 Edges: per-edge |error| vs max(1 ft, 5% of truth)"},
+    "edge_tolerance_rel": {"value": 0.05, "status": "PROPOSED", "unit": "fraction of truth length", "source": "06 section 3 Edges: max(1 ft, 5% of truth)"},
+    "edge_pass_rate_min": {"value": 0.90, "status": "PROPOSED", "unit": "fraction", "source": "06 header and G-Release: >= 90% of edges pass"},
+    "pitch_tolerance_x12": {"value": 0.5, "status": "PROPOSED", "unit": "rise per 12", "source": "06 section 3 Pitch: |rise/12 error| within 0.5/12"},
+    "pitch_pass_rate_min": {"value": 0.90, "status": "PROPOSED", "unit": "fraction", "source": "06 header and G-Release: >= 90% of facets pass"},
+    "incomplete_or_rejected_rate_max": {"value": 0.20, "status": "PROPOSED", "unit": "fraction of jobs", "source": "06 G-Release: rejection rate <= the agreed cap (proposal: <= 20% in pilot)"},
+    "verified_label_violations_max": {"value": 0, "status": "PROPOSED", "unit": "count", "source": "06 G-Release: zero unsupported values labeled verified (this harness can only see a verified=true label on a result that is not complete)"},
+    "heldout_properties_min": {"value": 30, "status": "PROPOSED", "unit": "properties", "source": "06 section 1 Held-out test: >= 30 gable properties at first release (>= 50 recommended for a stable P90)"},
+    "heldout_properties_recommended": {"value": 50, "status": "PROPOSED", "unit": "properties", "source": "06 section 1 Held-out test: >= 50 recommended"},
+    "area_bias_abs_pct_max": {"value": null, "status": "TBD", "unit": "% of truth", "source": "06 asks to report signed bias but gives no limit"},
+    "processing_p50_ms_max": {"value": null, "status": "TBD", "unit": "ms", "source": "06 section 3 lists processing time p50/p90 as an operational metric but gives no limit"},
+    "processing_p90_ms_max": {"value": null, "status": "TBD", "unit": "ms", "source": "06 section 3 lists processing time p50/p90 as an operational metric but gives no limit"}
+  }
+}

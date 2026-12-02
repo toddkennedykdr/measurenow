@@ -1,0 +1,13 @@
+record_id,property_id,roof_class,capture_device,photo_count,capture_conditions,consent_flag,ground_truth_method,measurer,date,split,stress_subset,synthetic
+SYN-0001,SYN-P0001,gable,none_synthetic,0,synthetic,not_applicable_synthetic,analytic,analytic_generator,2026-12-02,train,no,yes
+SYN-0002,SYN-P0002,gable,none_synthetic,0,synthetic,not_applicable_synthetic,analytic,analytic_generator,2026-12-02,train,no,yes
+SYN-0003,SYN-P0003,gable,none_synthetic,0,synthetic,not_applicable_synthetic,analytic,analytic_generator,2026-12-02,heldout,no,yes
+SYN-0004,SYN-P0004,gable,none_synthetic,0,synthetic,not_applicable_synthetic,analytic,analytic_generator,2026-12-02,heldout,yes,yes
+SYN-0005,SYN-P0005,hip,none_synthetic,0,synthetic,not_applicable_synthetic,analytic,analytic_generator,2026-12-02,train,no,yes
+SYN-0006,SYN-P0006,hip,none_synthetic,0,synthetic,not_applicable_synthetic,analytic,analytic_generator,2026-12-02,heldout,no,yes
+SYN-0007,SYN-P0007,l_shape,none_synthetic,0,synthetic,not_applicable_synthetic,analytic,analytic_generator,2026-12-02,train,no,yes
+SYN-0008,SYN-P0008,l_shape,none_synthetic,0,synthetic,not_applicable_synthetic,analytic,analytic_generator,2026-12-02,heldout,yes,yes
+SYN-0009,SYN-P0003,gable,none_synthetic,0,synthetic,not_applicable_synthetic,analytic,analytic_generator,2026-12-02,heldout,no,yes
+SYN-0010,SYN-P0009,gable,none_synthetic,0,synthetic,not_applicable_synthetic,analytic,analytic_generator,2026-12-02,train,no,yes
+SYN-0011,SYN-P0010,complex,none_synthetic,0,synthetic,not_applicable_synthetic,analytic,analytic_generator,2026-12-02,heldout,no,yes
+SYN-0012,SYN-P0002,gable,none_synthetic,0,synthetic,not_applicable_synthetic,analytic,analytic_generator,2026-12-02,train,no,yes

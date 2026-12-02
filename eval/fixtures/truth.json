@@ -1,0 +1,174 @@
+{
+  "schema": "measurenow.eval-truth.v1",
+  "note": "SYNTHETIC fixture; hand-computed in HAND_MATH.md",
+  "records": [
+    {
+      "record_id": "SYN-0001",
+      "total_area_sqft": 2000.0,
+      "squares": 20.0,
+      "facets": [
+        {
+          "id": "south",
+          "pitch_x12": 6.0
+        },
+        {
+          "id": "north",
+          "pitch_x12": 6.0
+        }
+      ],
+      "edges": [
+        {
+          "key": "S0|S1",
+          "class": "eave",
+          "length_ft": 40.0
+        },
+        {
+          "key": "S0|R0",
+          "class": "rake",
+          "length_ft": 18.0
+        },
+        {
+          "key": "R0|R1",
+          "class": "ridge",
+          "length_ft": 40.0
+        }
+      ]
+    },
+    {
+      "record_id": "SYN-0002",
+      "total_area_sqft": 1600.0,
+      "squares": 16.0,
+      "facets": [
+        {
+          "id": "south",
+          "pitch_x12": 6.0
+        },
+        {
+          "id": "north",
+          "pitch_x12": 6.0
+        }
+      ],
+      "edges": [
+        {
+          "key": "S0|S1",
+          "class": "eave",
+          "length_ft": 30.0
+        },
+        {
+          "key": "S0|R0",
+          "class": "rake",
+          "length_ft": 20.0
+        },
+        {
+          "key": "R0|R1",
+          "class": "ridge",
+          "length_ft": 30.0
+        }
+      ]
+    },
+    {
+      "record_id": "SYN-0003",
+      "total_area_sqft": 3000.0,
+      "squares": 30.0,
+      "facets": [
+        {
+          "id": "f1",
+          "pitch_x12": 8.0
+        },
+        {
+          "id": "f2",
+          "pitch_x12": 8.0
+        },
+        {
+          "id": "f3",
+          "pitch_x12": 8.0
+        },
+        {
+          "id": "f4",
+          "pitch_x12": 8.0
+        }
+      ],
+      "edges": [
+        {
+          "key": "A|B",
+          "class": "eave",
+          "length_ft": 50.0
+        },
+        {
+          "key": "B|C",
+          "class": "hip",
+          "length_ft": 20.0
+        },
+        {
+          "key": "C|D",
+          "class": "ridge",
+          "length_ft": 25.0
+        }
+      ]
+    },
+    {
+      "record_id": "SYN-0004",
+      "total_area_sqft": 1800.0,
+      "squares": 18.0,
+      "facets": [
+        {
+          "id": "south",
+          "pitch_x12": 6.0
+        },
+        {
+          "id": "north",
+          "pitch_x12": 6.0
+        }
+      ],
+      "edges": [
+        {
+          "key": "S0|S1",
+          "class": "eave",
+          "length_ft": 36.0
+        },
+        {
+          "key": "S0|R0",
+          "class": "rake",
+          "length_ft": 15.0
+        },
+        {
+          "key": "R0|R1",
+          "class": "ridge",
+          "length_ft": 36.0
+        }
+      ]
+    },
+    {
+      "record_id": "SYN-0005",
+      "total_area_sqft": 2200.0,
+      "squares": 22.0,
+      "facets": [
+        {
+          "id": "south",
+          "pitch_x12": 6.0
+        },
+        {
+          "id": "north",
+          "pitch_x12": 6.0
+        }
+      ],
+      "edges": [
+        {
+          "key": "S0|S1",
+          "class": "eave",
+          "length_ft": 44.0
+        },
+        {
+          "key": "S0|R0",
+          "class": "rake",
+          "length_ft": 16.0
+        },
+        {
+          "key": "R0|R1",
+          "class": "ridge",
+          "length_ft": 44.0
+        }
+      ]
+    }
+  ]
+}

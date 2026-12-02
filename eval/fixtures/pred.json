@@ -1,0 +1,209 @@
+{
+  "schema": "measurenow.eval-pred.v1",
+  "note": "SYNTHETIC fixture; SYN-0003 is in Export JSON shape, SYN-0004 is incomplete with stray numbers that must be ignored, SYN-0005 is a refusal",
+  "records": [
+    {
+      "record_id": "SYN-0001",
+      "http_status": 201,
+      "processing_ms": 1200,
+      "response": {
+        "sessionId": "synthetic",
+        "status": "complete",
+        "verified": false,
+        "graphVersion": 1,
+        "total_area_sqft": 2040.0,
+        "squares": 20.4,
+        "facets": [
+          {
+            "id": "south",
+            "area_sqft": 1020.0,
+            "pitch_x12": 6.3
+          },
+          {
+            "id": "north",
+            "area_sqft": 1020.0,
+            "pitch_x12": 5.6
+          }
+        ],
+        "edges": [
+          {
+            "key": "S0|S1",
+            "class": "eave",
+            "length_ft": 41.5,
+            "label": "x"
+          },
+          {
+            "key": "S0|R0",
+            "class": "rake",
+            "length_ft": 19.2,
+            "label": "x"
+          },
+          {
+            "key": "R0|R1",
+            "class": "ridge",
+            "length_ft": 40.0,
+            "label": "x"
+          }
+        ]
+      }
+    },
+    {
+      "record_id": "SYN-0002",
+      "http_status": 201,
+      "processing_ms": 800,
+      "response": {
+        "sessionId": "synthetic",
+        "status": "complete",
+        "verified": false,
+        "graphVersion": 1,
+        "total_area_sqft": 1552.0,
+        "squares": 15.52,
+        "facets": [
+          {
+            "id": "south",
+            "area_sqft": 776.0,
+            "pitch_x12": 6.5
+          },
+          {
+            "id": "north",
+            "area_sqft": 776.0,
+            "pitch_x12": 7.0
+          }
+        ],
+        "edges": [
+          {
+            "key": "S0|S1",
+            "class": "eave",
+            "length_ft": 32.0,
+            "label": "x"
+          },
+          {
+            "key": "S0|R0",
+            "class": "rake",
+            "length_ft": 20.5,
+            "label": "x"
+          },
+          {
+            "key": "R0|R1",
+            "class": "ridge",
+            "length_ft": 31.5,
+            "label": "x"
+          }
+        ]
+      }
+    },
+    {
+      "record_id": "SYN-0003",
+      "http_status": 200,
+      "processing_ms": 2000,
+      "response": {
+        "schema": "measurenow.gable-export.v1",
+        "session": {
+          "id": "synthetic",
+          "status": "complete"
+        },
+        "report": {
+          "sessionId": "synthetic",
+          "status": "complete",
+          "verified": false,
+          "graphVersion": 1,
+          "total_area_sqft": 3150.0,
+          "squares": 31.5,
+          "facets": [
+            {
+              "id": "f1",
+              "area_sqft": 787.5,
+              "pitch_x12": 8.0
+            },
+            {
+              "id": "f2",
+              "area_sqft": 787.5,
+              "pitch_x12": 8.4
+            },
+            {
+              "id": "f3",
+              "area_sqft": 787.5,
+              "pitch_x12": 7.4
+            },
+            {
+              "id": "f4",
+              "area_sqft": 787.5,
+              "pitch_x12": 8.5
+            }
+          ],
+          "edges": [
+            {
+              "key": "B|A",
+              "class": "eave",
+              "length_ft": 50.4,
+              "label": "x"
+            },
+            {
+              "key": "B|C",
+              "class": "hip",
+              "length_ft": 21.5,
+              "label": "x"
+            },
+            {
+              "key": "C|D",
+              "class": "ridge",
+              "length_ft": 25.0,
+              "label": "x"
+            }
+          ]
+        },
+        "traceSet": {
+          "id": "x",
+          "inputKind": "plan"
+        },
+        "edits": []
+      }
+    },
+    {
+      "record_id": "SYN-0004",
+      "http_status": 201,
+      "processing_ms": 1500,
+      "response": {
+        "sessionId": "synthetic",
+        "status": "provisional",
+        "verified": false,
+        "graphVersion": null,
+        "missing": [
+          "pitch_reference"
+        ],
+        "blocking": [],
+        "warnings": [],
+        "total_area_sqft": 99999.0,
+        "squares": 999.99,
+        "facets": [
+          {
+            "id": "south",
+            "area_sqft": 1.0,
+            "pitch_x12": 6.0
+          }
+        ],
+        "edges": [
+          {
+            "key": "S0|S1",
+            "class": "eave",
+            "length_ft": 36.0
+          }
+        ],
+        "partial": {
+          "total_plan_area_sqft": 1800.0,
+          "lf": {
+            "eave": 72.0
+          }
+        }
+      }
+    },
+    {
+      "record_id": "SYN-0005",
+      "http_status": 400,
+      "processing_ms": 100,
+      "response": {
+        "error": "plan_rake1_does_not_reach_ridge"
+      }
+    }
+  ]
+}
