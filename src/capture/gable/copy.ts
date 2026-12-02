@@ -60,7 +60,7 @@ export const BTN = {
   sessionList: 'Return to the session list.',
 };
 
-/** Line types: only these three are offered (§5.2). Pattern + words, never colour alone. */
+/** Line types: only these three are offered (§5.2). Pattern + words, never color alone. */
 export const EDGE_WORD: Record<string, string> = { eave: 'Eave', rake: 'Rake', ridge: 'Ridge', hip: 'Hip', valley: 'Valley', flashing: 'Flashing' };
 export const SIDE_WORD: Record<string, string> = { front: 'Front', back: 'Back' };
 /** Screen-reader names (§12). */
@@ -146,7 +146,7 @@ export const REASON: Record<string, string> = {
   eaves_not_equal: 'The front and back eaves are not the same length in the drawing. Adjust the traces.',
   eaves_overlap: 'The front and back eaves overlap in the drawing. Move them apart.',
   eaves_not_aligned: 'The eaves do not line up as a simple rectangle. Adjust the traces.',
-  ridge_not_centered: 'The ridge is not centered. This tool cannot measure an off-centre ridge (that needs a pitch for each side).',
+  ridge_not_centered: 'The ridge is not centered. This tool cannot measure an off-center ridge (that needs a pitch for each side).',
   ridge_not_parallel: 'The ridge is not parallel to the eave in the drawing. Adjust the ridge.',
   ridge_length_differs_from_eave: 'The ridge length does not match the eave closely enough. Adjust the traces.',
   rake_reference_disagrees: 'The measured rake and the plan depth do not agree. Check the rake measurement or the traces.',

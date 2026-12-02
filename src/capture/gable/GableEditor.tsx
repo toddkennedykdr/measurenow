@@ -319,6 +319,7 @@ export default function GableEditor({ sessionId }: { sessionId: string }) {
     if (err.code === 'session_closed' && where !== 'refs') {
       // status `complete`: keep the results in view, read-only, with the calm note (not a stop screen)
       setSession(s => s ? { ...s, status: 'complete' } : { id: sessionId, status: 'complete', references: [] });
+      setMoves({});
       return;
     }
     if (err.code === 'session_not_found' || err.code === 'session_withdrawn' || (err.code === 'consent_required' && where !== 'refs')) {
@@ -640,7 +641,7 @@ export default function GableEditor({ sessionId }: { sessionId: string }) {
           {traces.map((t, i) => (
             <li key={i} className="gab-traces__item">
               <span>{EDGE_WORD[t.edgeClass]}{t.side ? ` (${SIDE_WORD[t.side]})` : ''}</span>
-              <button type="button" className="gab-btn" aria-label={`${LABEL.delete} ${i + 1}`} onClick={() => { remember(); setTraces(ts => ts.filter((_, j) => j !== i)); }}>{LABEL.delete}</button>
+              <button type="button" className="gab-btn" aria-label={`${LABEL.delete} line ${i + 1}`} onClick={() => { remember(); setTraces(ts => ts.filter((_, j) => j !== i)); }}>{LABEL.delete}</button>
             </li>
           ))}
         </ol>

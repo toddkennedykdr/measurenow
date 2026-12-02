@@ -57,6 +57,7 @@ const strings = [];
 const walk = (v) => { if (typeof v === 'string') strings.push(v); else if (typeof v === 'function') { try { strings.push(String(v(7))); } catch { /* not a formatter */ } } else if (v && typeof v === 'object') { for (const x of (v instanceof Set ? [] : Object.values(v))) walk(x); } };
 walk(C);
 const all = strings.join('\n');
+check('no UK off-centre or colour in editor copy', !/off-centre|\bcolour\b/.test(all));
 check('copy collected', strings.length > 150, String(strings.length));
 check('never "provisional" or "verified" on screen', !/provisional|verified/i.test(all));
 check('no "Needs review" / "not verified numbers"', !/Needs review|not verified numbers/i.test(all));
@@ -64,6 +65,7 @@ check('never "no pressure", no solar, no "free", no prices', !/no pressure|solar
 check('company name always "K&D Roofing" in full', (all.match(/K&D(?! Roofing)/g) || []).length === 0 && all.includes('K&D Roofing'));
 check('help number (919) 977-4074', C.HELP === 'Call K&D Roofing at (919) 977-4074.');
 check('ground-only safety line verbatim', C.BODY.safety === 'Measure from the ground only. Do not climb, and do not get on the roof.');
+check('ridge_not_centered uses US spelling off-center', C.REASON.ridge_not_centered === 'The ridge is not centered. This tool cannot measure an off-center ridge (that needs a pitch for each side).');
 check('references locked after submit, verbatim', C.BODY.refsLocked === 'Measured references are locked after you submit.');
 check('plane names are Front plane / Back plane with no compass word', C.FACET_NAME.south === 'Front plane' && C.FACET_NAME.north === 'Back plane' && !/north|south|east|west/i.test(Object.values(C.FACET_NAME).join(' ')));
 check('no "Trace on photos" in M1', !all.includes('Trace on photos'));

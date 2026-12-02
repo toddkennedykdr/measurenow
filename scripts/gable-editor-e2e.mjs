@@ -165,7 +165,9 @@ try {
   check('undo removes the last trace locally', (await page.getByTestId('trace-line').count()) === 3);
   await page.getByTestId('redo').click();
   check('redo puts it back', (await page.getByTestId('trace-line').count()) === 4);
-  await page.getByRole('button', { name: 'Delete 4' }).click();
+  const del4 = page.getByRole('button', { name: 'Delete line 4' });
+  check('Delete aria-label is "Delete line N" (1-based, matching the visible line numbers)', (await del4.getAttribute('aria-label')) === 'Delete line 4' && (await page.getByRole('button', { name: 'Delete line 1' }).count()) === 1);
+  await del4.click();
   check('delete one polyline', (await page.getByTestId('trace-line').count()) === 3);
   check('trace undo/redo/delete made no API call', I.reqs.length === before);
   await page.getByLabel('Feet', { exact: true }).fill('40');
@@ -525,6 +527,26 @@ try {
     && (await page.getByTestId('nudge-panel').count()) === 0 && (await page.locator('[data-vertex]').count()) === 0
     && (await page.getByTestId('undo').count()) === 0);
   for (const w of [320, 360, 390]) { await page.setViewportSize({ width: w, height: { 390: 844, 360: 740, 320: 568 }[w] }); await page.waitForTimeout(150); await shot(page, `16-complete-readonly-${w}.png`); }
+
+  // Tester INFO-1: session_closed mid-edit clears unsaved local moves
+  const Mid = await newSession({ plan: PLAN() });
+  await open(page, Mid.sid); await page.getByTestId('screen-results').waitFor(); await settle(page);
+  const circleXY = () => page.locator('[data-testid="sketch"] svg circle').evaluateAll(els => els.map(e => [Number(e.getAttribute('cx')), Number(e.getAttribute('cy'))]));
+  const xy0 = await circleXY();
+  await page.getByTestId('vertex-S1').focus(); await page.keyboard.press('ArrowRight');
+  const xy1 = await circleXY();
+  check('mid-edit setup: S1 moved locally before save', JSON.stringify(xy0) !== JSON.stringify(xy1));
+  await page.route('**/gable/vertices', r => r.fulfill({ status: 409, contentType: 'application/json', body: '{"error":"session_closed"}' }));
+  await page.getByTestId('save-moves').click();
+  await page.getByTestId('session-readonly').waitFor();
+  await page.unroute('**/gable/vertices');
+  const xy2 = await circleXY();
+  check('session_closed mid-edit: unsaved moves are cleared and the screen is read-only',
+    JSON.stringify(xy2) === JSON.stringify(xy0)
+    && (await page.getByTestId('session-readonly').innerText()) === 'This session cannot be edited.'
+    && (await page.getByTestId('save-moves').count()) === 0
+    && (await page.locator('[data-vertex]').count()) === 0,
+    JSON.stringify({ xy0, xy1, xy2 }));
 
   // ======================================================= G. worker 503 (real) and network failure
   console.log('# G. 503 and offline');
