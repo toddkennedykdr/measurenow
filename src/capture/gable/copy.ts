@@ -37,6 +37,7 @@ export const BODY = {
   fallback400: `The drawing could not be used. Reload and try again, or call K&D Roofing at ${HELP_PHONE}.`,
   tooLarge: 'This drawing is too large to send. Remove extra points or redraw with simpler lines.',
   pendingOther: 'This measurement could not be used for the roof numbers. Check the edge or the photo, then enter it again.',
+  refsLocked: 'Measured references are locked after you submit.',
 };
 
 export const BTN = {

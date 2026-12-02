@@ -185,6 +185,8 @@ try {
   check('complete: title "Gable measurement"', rep.status === 'complete' && t.includes('Gable measurement') && !t.includes('Incomplete'));
   check('complete: total area and squares exactly as the API returned them', t.includes(`${fmt1(rep.total_area_sqft)} sq ft`) && t.includes(`${rep.squares.toFixed(2)} squares`), `${rep.total_area_sqft} ${rep.squares}`);
   check('complete: per-plane area and pitch from the API', rep.facets.every(f => t.includes(`${fmt1(f.area_sqft)} sq ft`)) && t.includes('Front plane') && t.includes('Back plane') && t.includes('6/12'));
+  check('complete: plane labels have no compass words', !t.includes('(south)') && !t.includes('(north)') && !/Front plane \(|Back plane \(/.test(t));
+  check('while capturing: Change is available on the references panel', (await page.getByTestId('refs-change').count()) === 1);
   check('complete: edge labels from the API, measured eave marked', rep.edges.every(e => t.includes(e.label)) && (await page.getByTestId('edges').innerText()).includes('Measured'));
   check('complete: no warning banner', (await page.getByTestId('warning-banner').count()) === 0);
   check('complete: sketch drawn from JSON (7 lines), labelled', (await page.getByTestId('sketch-line').count()) === 7 && (await page.getByTestId('sketch').innerText()).includes(rep.edges[0].label));
@@ -404,11 +406,10 @@ try {
   const REF = {
     references_invalid: 'Check the number, the method, and the edge, then save again.', reference_value_missing: 'Enter a measured length or pitch greater than zero.',
     reference_too_large: 'That number is too large.', references_duplicate_role: 'That kind of measurement was already entered.', references_same_edge: 'The second measured length must be a different edge than the first.',
-    session_closed: 'This session cannot be edited.',
   };
   await page.getByTestId('add-measurement').click();
   for (const [code, want] of Object.entries(REF)) {
-    await page.route('**/references', r => r.fulfill({ status: code === 'session_closed' ? 409 : 400, contentType: 'application/json', body: JSON.stringify({ error: code }) }));
+    await page.route('**/references', r => r.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ error: code }) }));
     await page.getByRole('button', { name: 'More Feet' }).click();
     await page.getByTestId('measure').click();
     await page.getByTestId('error-refs').waitFor();
@@ -459,6 +460,40 @@ try {
   await open(page, A.sid); await page.getByTestId('stop-session_withdrawn').waitFor();
   check('409 session_withdrawn -> stop, spec copy, no numbers', (await text(page)).includes('This session was withdrawn. You cannot edit it.') && !(await text(page)).includes('sq ft'));
   await page.unroute('**/gable');
+
+  // ======================================================= F2. references locked after submit; session_closed only when the whole session cannot be edited
+  console.log('# F2. references locked after submit');
+  const S = await newSession({ shots: [1, 2, 3, 4, 5, 6, 7, 8], plan: PLAN() });
+  const fin = await api.call('POST', `/api/capture/sessions/${S.sid}/finish`, { json: { confirmProvisional: true } });
+  check('setup: session submitted after 8 shots', fin.status === 200 && fin.data.status === 'submitted', `${fin.status} ${fin.data?.status || fin.text?.slice(0, 80)}`);
+  await open(page, S.sid); await page.getByTestId('screen-results').waitFor(); await settle(page);
+  t = await text(page);
+  const panel = await page.getByTestId('refs-panel').innerText();
+  check('after submit: Change and Add a measurement are hidden', (await page.getByTestId('refs-change').count()) === 0 && (await page.getByTestId('add-measurement').count()) === 0 && (await page.getByTestId('refs-edit').count()) === 0);
+  check('after submit: the panel shows the lock line and not "This session cannot be edited"', panel.includes('Measured references are locked after you submit.') && !panel.includes('This session cannot be edited') && !t.includes('This session cannot be edited'));
+  check('after submit: typed references still show', (await page.getByTestId('refs-typed').innerText()).includes('40 ft 0 in'));
+  check('after submit: plane labels have no compass words', t.includes('Front plane') && t.includes('Back plane') && !t.includes('(south)') && !t.includes('(north)'));
+  for (const w of [320, 360, 390]) { await page.setViewportSize({ width: w, height: { 390: 844, 360: 740, 320: 568 }[w] }); await page.waitForTimeout(150); await shot(page, `14-refs-locked-${w}.png`); }
+  // vertex edits still work on a submitted session
+  await page.setViewportSize({ width: 390, height: 844 }); await page.waitForTimeout(150);
+  await page.getByTestId('vertex-N1').focus(); await page.keyboard.press('ArrowRight');
+  await page.getByTestId('save-moves').click();
+  const afterSub = await page.waitForResponse(r => r.request().method() === 'PATCH');
+  check('after submit: a vertex PATCH is still accepted (200)', afterSub.status() === 200);
+  await settle(page);
+  await page.getByTestId('undo').click();
+  check('after submit: saved undo still works', (await page.waitForResponse(r => r.request().method() === 'PATCH')).status() === 200);
+  await settle(page);
+  // 409 session_closed on a gable edit (session status `complete`) is a whole-session stop
+  const Closed = await newSession({ plan: PLAN() });
+  const closedSql = pg.psql('capture_dev', `UPDATE capture.capture_sessions SET status = 'complete' WHERE id = '${Closed.sid}' RETURNING status`);
+  check('setup: session status set to complete (not capturing/submitted/manual_review)', closedSql.trim() === 'complete', closedSql);
+  await open(page, Closed.sid); await page.getByTestId('screen-results').waitFor(); await settle(page);
+  await page.getByTestId('vertex-S1').focus(); await page.keyboard.press('ArrowLeft');
+  await page.getByTestId('save-moves').click();
+  await page.getByTestId('stop-session_closed').waitFor();
+  t = await text(page);
+  check('PATCH 409 session_closed (status complete): full-page "This session cannot be edited.", no numbers', t.includes('This session cannot be edited.') && (await page.getByTestId('numbers').count()) === 0 && !t.includes('sq ft'));
 
   // ======================================================= G. worker 503 (real) and network failure
   console.log('# G. 503 and offline');

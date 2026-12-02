@@ -319,6 +319,9 @@ export default function GableEditor({ sessionId }: { sessionId: string }) {
     if (err.code === 'session_not_found' || err.code === 'session_withdrawn' || (err.code === 'consent_required' && where !== 'refs') || (err.code === 'session_closed' && where !== 'refs')) {
       setStop(err.code); return;
     }
+    if (where === 'refs' && err.code === 'session_closed') {
+      setInline({ where, msg: { message: BODY.refsLocked, recovery: '' } }); return;
+    }
     if (where === 'load') { setFault({ kind: 'unknown', retry }); return; }
     setInline({ where, msg: errorCopy(where, err.status, err.code) });
   }, []);
@@ -448,6 +451,7 @@ export default function GableEditor({ sessionId }: { sessionId: string }) {
   };
 
   // ---------------------------------------------------------------- references + build
+  const refsLocked = !!session && session.status !== 'capturing';
   const refItems = (): unknown[] => {
     const keep = (session?.references ?? []).filter(p => p.role !== 'primary_scale' && p.role !== 'pitch_inclinometer')
       .map(({ role, shotNo, edgeTag, note: n, method, value }: PendingRef) => ({ role, shotNo, edgeTag, note: n, method, value }));
@@ -461,7 +465,7 @@ export default function GableEditor({ sessionId }: { sessionId: string }) {
   const measure = useCallback(async () => {
     setBusy(true); setInline(null); setNotice(null); setFault(null);
     try {
-      if (ref.dirty) {
+      if (ref.dirty && !refsLocked) {
         try { setSession(await putReferences(sessionId, refItems())); setRef(r => ({ ...r, dirty: false, editing: false })); }
         catch (e) { fail(e, 'refs', () => void measure()); return; }
       }
@@ -537,7 +541,7 @@ export default function GableEditor({ sessionId }: { sessionId: string }) {
   const moreActions = view === 'report' && !stop && (
     <div className="gab-row gab-row--wrap" data-testid="more-actions">
       {complete && !fault && !conflict && <a className="gab-btn" href={exportUrl(sessionId)} download={`gable-${sessionId}.json`} data-testid="export">{BTN.exportJson}</a>}
-      <button type="button" className="gab-btn" onClick={() => { setRef(r => ({ ...r, editing: true })); refsBox.current?.scrollIntoView({ block: 'start' }); }} data-testid="add-measurement">{BTN.addMeasurement}</button>
+      {!refsLocked && <button type="button" className="gab-btn" onClick={() => { setRef(r => ({ ...r, editing: true })); refsBox.current?.scrollIntoView({ block: 'start' }); }} data-testid="add-measurement">{BTN.addMeasurement}</button>}
       <button type="button" className="gab-btn" onClick={() => setView('trace')} data-testid="trace-plan">{BTN.tracePlan}</button>
       {complete && <button type="button" className="gab-btn" disabled={busy} onClick={() => void measure()} data-testid="measure">{BTN.measure}</button>}
     </div>
@@ -562,9 +566,9 @@ export default function GableEditor({ sessionId }: { sessionId: string }) {
             {typed.eaveIn != null && (<><dt>{LABEL.measuredEave}</dt><dd>{feetInches(typed.eaveIn)} <span className="cap-muted">{LABEL.typed}</span></dd></>)}
             {typed.pitch != null && (<><dt>{LABEL.pitch}</dt><dd>{typed.pitch} / 12 <span className="cap-muted">{LABEL.typed}</span></dd></>)}
           </dl>
-          <button type="button" className="gab-btn" onClick={() => setRef(r => ({ ...r, editing: true }))}>{BTN.change}</button>
+          {!refsLocked && <button type="button" className="gab-btn" onClick={() => setRef(r => ({ ...r, editing: true }))} data-testid="refs-change">{BTN.change}</button>}
         </>
-      ) : (
+      ) : !refsLocked && (
         <div className="gab-refs-edit" data-testid="refs-edit">
           <p className="cap-p gab-strong">{LABEL.measuredEave}</p>
           <Stepper label={LABEL.feet} value={ref.feet} min={0} max={1000} step={1} onChange={feet => setRef(r => ({ ...r, feet, dirty: true }))} />
@@ -581,6 +585,7 @@ export default function GableEditor({ sessionId }: { sessionId: string }) {
       {(report?.references?.pending ?? []).filter(p => p.reason && p.reason !== 'attaches_on_next_build').map((p, i) => (
         <p key={i} className="cap-p gab-reason" data-testid="pending-reason">{PENDING_REASON[p.reason as string] ?? BODY.pendingOther}</p>
       ))}
+      {refsLocked && <p className="cap-p" data-testid="refs-locked">{BODY.refsLocked}</p>}
       <p className="cap-safety gab-safety" data-testid="safety">{BODY.safety}</p>
       {msgAt('refs')}
     </section>
@@ -658,7 +663,7 @@ export default function GableEditor({ sessionId }: { sessionId: string }) {
       <h2 className="cap-h2">{LABEL.planes}</h2>
       {report.facets.map(f => (
         <div key={f.id} className="gab-plane" data-testid={`plane-${f.id}`} aria-label={`${FACET_NAME[f.id] ?? f.id}, ${FACET_SR}`}>
-          <p className="cap-p gab-strong">{FACET_NAME[f.id] ?? f.id} <span className="cap-muted gab-small">({f.id})</span></p>
+          <p className="cap-p gab-strong">{FACET_NAME[f.id] ?? f.id}</p>
           <p className="cap-p">{LABEL.area} {fmt1(f.area_sqft)} sq ft&nbsp;&nbsp; {LABEL.pitch} {fmtPitch(f.pitch_x12)}</p>
           {typeof f.plan_area_sqft === 'number' && <p className="cap-p cap-muted">{LABEL.planArea} {fmt1(f.plan_area_sqft)} sq ft</p>}
         </div>

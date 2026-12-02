@@ -108,7 +108,7 @@ mis-linked folders, not against a hostile local root user.
 
 The gable routes are limited to the session creator or an admin (the same rule as `loadSession`; anyone else gets `404 session_not_found`), refuse withdrawn sessions, and also work after submission (office tracing).
 
-The inspector editor for these routes (MN-06 part 2, plan mode only) is part of the lazy capture chunk and opens at `/capture?session=<id>&view=gable`. It draws the sketch from the report's `sketch` JSON (never `sketch.svg`) and shows area, squares and per-plane numbers only when `status` is `complete`.
+The inspector editor for these routes (MN-06 part 2, plan mode only) is part of the lazy capture chunk and opens at `/capture?session=<id>&view=gable`. It draws the sketch from the report's `sketch` JSON (never `sketch.svg`) and shows area, squares and per-plane numbers only when `status` is `complete`. The §14 analytics events from the editor spec are not built, because the app has no analytics layer.
 
 ## Node calls the gable engine through a child process (MN-06)
 

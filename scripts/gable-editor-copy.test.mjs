@@ -64,11 +64,14 @@ check('never "no pressure", no solar, no "free", no prices', !/no pressure|solar
 check('company name always "K&D Roofing" in full', (all.match(/K&D(?! Roofing)/g) || []).length === 0 && all.includes('K&D Roofing'));
 check('help number (919) 977-4074', C.HELP === 'Call K&D Roofing at (919) 977-4074.');
 check('ground-only safety line verbatim', C.BODY.safety === 'Measure from the ground only. Do not climb, and do not get on the roof.');
+check('references locked after submit, verbatim', C.BODY.refsLocked === 'Measured references are locked after you submit.');
+check('plane names are Front plane / Back plane with no compass word', C.FACET_NAME.south === 'Front plane' && C.FACET_NAME.north === 'Back plane' && !/north|south|east|west/i.test(Object.values(C.FACET_NAME).join(' ')));
 check('no "Trace on photos" in M1', !all.includes('Trace on photos'));
 const NAMES = /\b(Todd|Kennedy|Michael|Tester|Designer|Coder|Scranton|Tech|Mini|QC)\b/;
 check('no staff names', !NAMES.test(all), (all.match(NAMES) || [''])[0]);
 const src = fs.readFileSync(path.join(root, 'src/capture/gable/GableEditor.tsx'), 'utf8') + fs.readFileSync(path.join(root, 'src/capture/gable/api.ts'), 'utf8');
 check('the editor never loads sketch.svg (no reference in the source)', !/sketch\.svg|sketchUrl/.test(src));
+check('visible plane labels in the editor do not append the API id (no compass words on screen)', !/FACET_NAME\[f\.id\][^\n]*\(\{f\.id\}\)/.test(src) && !/\(south\)|\(north\)/.test(src));
 check('the editor posts plan mode only', /input: 'plan'/.test(src) && !/input: 'photo'/.test(src));
 check('no staff names in the editor source', !NAMES.test(src.replace(/[A-Za-z]*Tech[A-Za-z]+/g, '')), (src.match(NAMES) || [''])[0]);
 
