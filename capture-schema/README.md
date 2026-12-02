@@ -45,7 +45,7 @@ python3 capture-schema/migrate.py down   --host localhost --port 5432 --dbname s
 ```
 
 What the tests cover: up, down, up again (identical schema fingerprint, nothing left behind after down), each step down then up, failed migration rolls back,
-only the `capture` schema is touched, the runner refuses non-local hosts, and 57 schema assertions (consent, base64/overlong keys and files, EXIF size caps,
+only the `capture` schema is touched, the runner refuses non-local hosts, and the schema assertions (consent, base64/overlong keys and files, EXIF size caps,
 shot numbering, FK RESTRICT/CASCADE behavior, same-session photo tags, unique live primary/secondary references, append-only edit log, MN-02 edge-class parity).
 
 ## Migrations
