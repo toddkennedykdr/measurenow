@@ -6,6 +6,7 @@ Black box: this module reads ONLY the public gable output (the API response, or 
 (partial numbers, vertices, provenance, traces, graph). See README.md for every definition.
 """
 import math
+import re
 
 INF = float("inf")
 EPS = 1e-9  # float dust allowed on the "<= tolerance" comparisons (units: ft, or rise per 12)
@@ -53,6 +54,43 @@ def _num(v):
     return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
 
 
+CODE_RE = re.compile(r"^[A-Za-z0-9_.:\-]{1,80}$")
+
+
+def _code(v):
+    """A public reason code (a string, or an object with a string `code`), or None. Anything odd is bucketed, never echoed."""
+    if isinstance(v, dict):
+        v = v.get("code")
+    if isinstance(v, str):
+        return v if CODE_RE.match(v) else "unrecognized_code"
+    return None
+
+
+def refusal_reasons(outcome, report, http):
+    """Why a job was not complete, from public fields only, as a sorted list of distinct codes.
+
+    rejected   -> the `error` code of the refusal (or `http_<status>` when the body has none)
+    incomplete -> every code in `missing` and in `blocking` (a job can cite several; each counts once for that job)
+    complete   -> []
+    """
+    if outcome == "complete":
+        return []
+    codes = set()
+    if outcome == "rejected":
+        e = _code(report.get("error"))
+        codes.add(e if e else (f"http_{http}" if isinstance(http, int) and http >= 400 else "no_reason_given"))
+    else:
+        for key in ("missing", "blocking"):
+            items = report.get(key)
+            for it in items if isinstance(items, list) else []:
+                c = _code(it)
+                if c:
+                    codes.add(c)
+        if not codes:
+            codes.add("no_reason_given")
+    return sorted(codes)
+
+
 # ------------------------------------------------------------------ input normalisation
 
 def normalise_prediction(rec):
@@ -95,6 +133,7 @@ def normalise_prediction(rec):
             raise EvalInputError(f"{rid}: squares must be a number")
     return {
         "record_id": rid, "outcome": outcome, "report": report, "processing_ms": pm,
+        "reasons": refusal_reasons(outcome, report, http),
         # a "verified" label on anything that is not a complete result is unsupported (06 G-Release)
         "verified_violation": bool(report.get("verified") is True and outcome != "complete"),
     }
@@ -108,7 +147,8 @@ def edge_key(k):
 
 
 def normalise_truth(rec):
-    """Truth record: {record_id, total_area_sqft, squares?, facets:[{id,pitch_x12}], edges:[{key,class,length_ft}]}."""
+    """Truth record: {record_id, total_area_sqft, squares?, facets:[{id,pitch_x12}], edges:[{key,class,length_ft}]}.
+    `facets` and `edges` are required and non-empty."""
     if not isinstance(rec, dict) or not isinstance(rec.get("record_id"), str):
         raise EvalInputError("truth record needs a string record_id")
     rid = rec["record_id"]
@@ -118,9 +158,14 @@ def normalise_truth(rec):
     sq = rec.get("squares")
     if sq is not None and not (_num(sq) and sq > 0):
         raise EvalInputError(f"{rid}: truth squares must be a positive number")
-    facets, edges = rec.get("facets", []), rec.get("edges", [])
+    for key in ("facets", "edges"):
+        if key not in rec:
+            raise EvalInputError(f"{rid}: truth record has no {key} (required; it is never defaulted to an empty list)")
+    facets, edges = rec["facets"], rec["edges"]
     if not isinstance(facets, list) or not isinstance(edges, list):
         raise EvalInputError(f"{rid}: truth facets and edges must be lists")
+    if not facets or not edges:
+        raise EvalInputError(f"{rid}: truth needs at least one facet and one edge (an empty list would silently shrink the pass-rate denominators)")
     seen_f, seen_e = set(), set()
     out_f, out_e = [], []
     for f in facets:
@@ -151,7 +196,7 @@ def score_record(pred, truth, tol):
     done = pred["outcome"] == "complete"
     rep = pred["report"]
     s = {"record_id": pred["record_id"], "outcome": pred["outcome"], "processing_ms": pred["processing_ms"],
-         "verified_violation": pred["verified_violation"], "area_signed_pct": None, "squares_signed_pct": None,
+         "verified_violation": pred["verified_violation"], "reasons": pred["reasons"], "area_signed_pct": None, "squares_signed_pct": None,
          "edges": [], "facets": []}
     if done:
         s["area_signed_pct"] = signed_pct(float(rep["total_area_sqft"]), truth["area"])
@@ -230,7 +275,14 @@ def aggregate(scores):
     pitch_acc, pitch_itt = _pass_stats(facet_rows, lambda r: r["done"]), _pass_stats(facet_rows, lambda r: True)
     for d in (pitch_acc, pitch_itt):
         d.pop("by_class")
+    reasons = {"rejected": {}, "incomplete": {}}
+    for s_ in scores:
+        if s_["outcome"] in reasons:
+            for code in s_["reasons"]:
+                reasons[s_["outcome"]][code] = reasons[s_["outcome"]].get(code, 0) + 1
+    refusal = {o: {c: {"n_jobs": k, "share_of_all_jobs": _rate(k, n)} for c, k in sorted(d.items())} for o, d in reasons.items()}
     return {
+        "refusal_reasons": refusal,
         "n_records": n, "n_complete": len(comp), "n_incomplete": inc, "n_rejected": rej,
         "incomplete_rate": _rate(inc, n), "rejected_rate": _rate(rej, n), "incomplete_or_rejected_rate": _rate(inc + rej, n),
         "verified_label_violations": sum(1 for s in scores if s["verified_violation"]),

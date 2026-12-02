@@ -216,6 +216,156 @@ class Outcomes(unittest.TestCase):
         self.assertEqual([f["pass"] for f in s["facets"]], [True, False])         # exactly 0.5 passes; missing facet fails
 
 
+class TruthAndEmptySets(unittest.TestCase):
+    def test_truth_without_facets_or_edges_is_an_error(self):
+        base = {"record_id": "T", "total_area_sqft": 100.0, "facets": [{"id": "a", "pitch_x12": 6}], "edges": [{"key": "A|B", "class": "eave", "length_ft": 10}]}
+        metrics.normalise_truth(base)
+        for drop in ("facets", "edges"):
+            rec = {k: v for k, v in base.items() if k != drop}
+            with self.assertRaisesRegex(metrics.EvalInputError, f"no {drop}"):
+                metrics.normalise_truth(rec)
+        for key in ("facets", "edges"):
+            with self.assertRaisesRegex(metrics.EvalInputError, "at least one"):
+                metrics.normalise_truth(dict(base, **{key: []}))
+        with self.assertRaises(metrics.EvalInputError):
+            metrics.normalise_truth(dict(base, edges="x"))
+
+    def test_cli_exit_2_for_truth_missing_edges_and_for_pred_missing_facets(self):
+        with tempfile.TemporaryDirectory() as d:
+            truth = jload("truth.json")
+            del truth[0]["edges"]
+            pred = jload("pred.json")
+            del pred[0]["response"]["facets"]
+            for name, t, p in (("truth", truth, jload("pred.json")), ("pred", jload("truth.json"), pred)):
+                tp, pp = os.path.join(d, name + "-t.json"), os.path.join(d, name + "-p.json")
+                with open(tp, "w") as fh:
+                    json.dump(t, fh)
+                with open(pp, "w") as fh:
+                    json.dump(p, fh)
+                args = ["--config", os.path.join(EVAL, "config.json"), "--registry", os.path.join(FIX, "registry.csv"), "--pred", pp, "--truth", tp]
+                buf, err = io.StringIO(), io.StringIO()
+                with redirect_stdout(buf), redirect_stderr(err):
+                    rc = run_eval.main(args + ["--out", os.path.join(d, "out-" + name)])
+                self.assertEqual(rc, 2, name)
+                self.assertRegex(err.getvalue(), r"no edges|facets", name)
+                self.assertFalse(os.path.exists(os.path.join(d, "out-" + name)))
+
+    def test_empty_run_is_an_error(self):
+        reg = regmod.load_valid(os.path.join(FIX, "registry.csv"), CFG["roof_classes"])
+        with self.assertRaisesRegex(metrics.EvalInputError, "no jobs"):
+            run_eval.build(CFG, reg, [], [], "all")
+        with tempfile.TemporaryDirectory() as d:
+            for n in ("e-t.json", "e-p.json"):
+                with open(os.path.join(d, n), "w") as fh:
+                    json.dump({"records": []}, fh)
+            args = ["--config", os.path.join(EVAL, "config.json"), "--registry", os.path.join(FIX, "registry.csv"), "--pred", os.path.join(d, "e-p.json"), "--truth", os.path.join(d, "e-t.json")]
+            buf, err = io.StringIO(), io.StringIO()
+            with redirect_stdout(buf), redirect_stderr(err):
+                rc = run_eval.main(args + ["--out", os.path.join(d, "out")])
+            self.assertEqual(rc, 2)
+            self.assertIn("no jobs", err.getvalue())
+            self.assertFalse(os.path.exists(os.path.join(d, "out")))
+
+    def test_empty_split_selection_is_an_error(self):
+        reg = [dict(r, split="heldout") for r in regmod.load_valid(os.path.join(FIX, "registry.csv"), CFG["roof_classes"])]
+        with self.assertRaisesRegex(metrics.EvalInputError, "no jobs"):
+            run_eval.build(CFG, reg, jload("pred.json"), jload("truth.json"), "train")
+
+    def test_header_only_registry_blocks_the_run(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "reg.csv")
+            with open(p, "w", newline="") as fh:
+                fh.write(",".join(regmod.COLUMNS) + "\n")
+            args = ["--config", os.path.join(EVAL, "config.json"), "--registry", p, "--pred", os.path.join(FIX, "pred.json"), "--truth", os.path.join(FIX, "truth.json")]
+            buf, err = io.StringIO(), io.StringIO()
+            with redirect_stdout(buf), redirect_stderr(err):
+                self.assertEqual(run_eval.main(args + ["--out", os.path.join(d, "out")]), 2)
+            self.assertIn("no rows", err.getvalue())
+
+
+class GateEpsilon(unittest.TestCase):
+    def one_job(self, area, factor, cfg=CFG):
+        rows = [{"record_id": "SYN-0001", "property_id": "SYN-P0001", "roof_class": "gable", "split": "heldout"}]
+        truth = [{"record_id": "SYN-0001", "total_area_sqft": area, "facets": [{"id": "south", "pitch_x12": 6}], "edges": [{"key": "A|B", "class": "eave", "length_ft": 40}]}]
+        pred = [{"record_id": "SYN-0001", "response": {"status": "complete", "total_area_sqft": area * factor, "facets": [{"id": "south", "pitch_x12": 6}],
+                                                       "edges": [{"key": "A|B", "length_ft": 40}]}}]
+        return run_eval.build(cfg, rows, pred, truth, "all")
+
+    def test_exact_three_percent_passes_the_median_gate_despite_float_dust(self):
+        r = self.one_job(1234.5, 1.03)
+        measured = r["overall"]["area_accepted"]["median_abs_pct"]
+        self.assertGreater(measured, 3.0, "precondition: float dust pushes the computed error above 3.0")
+        self.assertAlmostEqual(measured, 3.0, delta=TOL)
+        row = next(x for x in r["gate"]["rows"] if x["threshold_key"] == "area_median_abs_pct_max")
+        self.assertEqual(row["result"], "PASS")
+        self.assertEqual(next(x for x in r["gate"]["rows"] if x["threshold_key"] == "area_p90_abs_pct_max")["result"], "PASS")
+
+    def test_a_real_excess_still_fails(self):
+        r = self.one_job(1234.5, 1.0301)
+        self.assertEqual(next(x for x in r["gate"]["rows"] if x["threshold_key"] == "area_median_abs_pct_max")["result"], "FAIL")
+
+    def test_epsilon_is_the_documented_one(self):
+        self.assertEqual(metrics.EPS, 1e-9)
+        text = read(os.path.join(EVAL, "README.md"))
+        self.assertIn("1e-9", text)
+        self.assertIn("passes `<= 3.0`", text)
+
+    def test_ge_gates_use_the_slack_too(self):
+        cfg = copy.deepcopy(CFG)
+        cfg["thresholds"]["edge_pass_rate_min"]["value"] = 1.0 + 5e-10   # a pass rate of exactly 1.0 must still meet this
+        r = self.one_job(1000.0, 1.0, cfg)
+        self.assertEqual(next(x for x in r["gate"]["rows"] if x["threshold_key"] == "edge_pass_rate_min")["result"], "PASS")
+        cfg["thresholds"]["edge_pass_rate_min"]["value"] = 1.0 + 5e-9
+        r = self.one_job(1000.0, 1.0, cfg)
+        self.assertEqual(next(x for x in r["gate"]["rows"] if x["threshold_key"] == "edge_pass_rate_min")["result"], "FAIL")
+
+
+class RefusalReasons(unittest.TestCase):
+    """06 section 3 reason distribution, from public codes only. Values are the ones in HAND_MATH.md section 6."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.r = fixture_report()
+
+    def test_fixture_distribution(self):
+        o, g, h = self.r["overall"]["refusal_reasons"], self.r["by_roof_class"]["gable"]["refusal_reasons"], self.r["by_roof_class"]["hip"]["refusal_reasons"]
+        for d, n in ((o, 5), (g, 4)):
+            share = 1.0 / n
+            self.assertEqual({k: v["n_jobs"] for k, v in d["rejected"].items()}, {"plan_rake1_does_not_reach_ridge": 1})
+            self.assertEqual({k: v["n_jobs"] for k, v in d["incomplete"].items()}, {"pitch_reference": 1, "ridge_not_centered": 1})
+            for outcome in ("rejected", "incomplete"):
+                for v in d[outcome].values():
+                    near(self, v["share_of_all_jobs"], share)
+        self.assertEqual(h, {"rejected": {}, "incomplete": {}})
+
+    def test_markdown_lists_the_distribution(self):
+        with tempfile.TemporaryDirectory() as d:
+            args = RunEvalCli.ARGS + ["--out", d]
+            with redirect_stdout(io.StringIO()):
+                self.assertEqual(run_eval.main(args), 0)
+            md = read(os.path.join(d, "report.md"))
+        self.assertIn("| overall | rejected | `plan_rake1_does_not_reach_ridge` | 1 | 20.0% |", md)
+        self.assertIn("| gable | incomplete | `ridge_not_centered` | 1 | 25.0% |", md)
+        self.assertIn("| gable | incomplete | `pitch_reference` | 1 | 25.0% |", md)
+
+    def test_reason_extraction_rules(self):
+        def reasons(resp, http=None):
+            return metrics.normalise_prediction({"record_id": "X", "http_status": http, "response": resp})["reasons"]
+        self.assertEqual(reasons({"error": "gable_not_built"}, 404), ["gable_not_built"])
+        self.assertEqual(reasons({"error": None}, 503), ["http_503"])
+        self.assertEqual(reasons({"status": "provisional"}), ["no_reason_given"])
+        self.assertEqual(reasons({"status": "provisional", "missing": ["a", {"code": "b"}], "blocking": [{"code": "b"}, {"code": "c", "issues": [1]}, 7]}), ["a", "b", "c"])
+        self.assertEqual(reasons({"status": "provisional", "missing": ["<script>alert(1)</script>"]}), ["unrecognized_code"])
+        self.assertEqual(reasons({"status": "provisional", "missing": "pitch_reference"}), ["no_reason_given"])
+        self.assertEqual(reasons({"status": "complete", "total_area_sqft": 1.0, "facets": [], "edges": []}), [])
+
+    def test_complete_jobs_have_no_reasons(self):
+        for rec in jload("pred.json"):
+            p = metrics.normalise_prediction(rec)
+            if p["outcome"] == "complete":
+                self.assertEqual(p["reasons"], [])
+
+
 class RunEvalCli(unittest.TestCase):
     ARGS = ["--config", os.path.join(EVAL, "config.json"), "--registry", os.path.join(FIX, "registry.csv"),
             "--pred", os.path.join(FIX, "pred.json"), "--truth", os.path.join(FIX, "truth.json")]
@@ -304,21 +454,72 @@ class Registry(unittest.TestCase):
             rows[0][k] = v
         return regmod.validate_rows(h, rows, CFG["roof_classes"])
 
-    def test_rejections(self):
+    FREE = ("measurer", "capture_device", "capture_conditions", "ground_truth_method")
+    PHONES = ["919-555-0100", "9195550100", "919 555 0100", "919.555.0100", "(919) 555-0100", "+1 919 555 0100", "9 1 9 5 5 5 0 1 0 0", "919_555_0100"]
+    NAMES = ["John Smith", "Todd Kennedy", "jsmith", "Maria Garcia"]
+    ADDRESSES = ["45 Oak Circle", "9 Elm Way", "12 Pine Terrace", "100 Hwy 55", "1 Birch Pkwy", "742 Evergreen Place", "PO Box 22", "123 Main St", "123 Main Street"]
+    VENDORS = ["Job Nimbus", "job_nimbus", "JobNimbus", "JOB-NIMBUS", "Quick Measure", "quick_measure", "QuickMeasure", "Eagle View", "eagle_view", "EagleView",
+               "CompanyCam", "Company Cam", "Xactimate", "Hover", "Nearmap", "Pictometry", "Roofr", "GAF", "JN"]
+
+    def test_every_testers_example_is_rejected_in_every_free_column(self):
+        for col in self.FREE:
+            for group, vals in (("phone", self.PHONES), ("name", self.NAMES), ("address", self.ADDRESSES), ("vendor", self.VENDORS), ("email", ["someone@example.com"])):
+                for v in vals:
+                    with self.subTest(col=col, group=group, value=v):
+                        probs = self.mutate(**{col: v})
+                        self.assertTrue(probs, f"{col}={v!r} was accepted")
+
+    def test_reason_given_matches_the_kind_of_value(self):
+        def msgs(v):
+            return " | ".join(self.mutate(measurer=v))
+        for v in self.PHONES:
+            self.assertIn("7 or more digits", msgs(v), v)
+        for v in self.VENDORS:
+            self.assertIn("vendor", msgs(v), v)
+        for v in ("45 Oak Circle", "9 Elm Way", "12 Pine Terrace", "100 Hwy 55", "1 Birch Pkwy", "742 Evergreen Place", "PO Box 22", "123 Main St"):
+            self.assertIn("street address or PO box", msgs(v), v)
+        self.assertIn("e-mail", msgs("someone@example.com"))
+        for v in self.NAMES:        # no pattern knows a name; the allowlist is what rejects it
+            self.assertIn("not in the allowlist", msgs(v), v)
+
+    def test_digit_runs_are_rejected_in_any_column(self):
+        for col in ("record_id", "property_id", "roof_class", "photo_count", "split", "stress_subset", "consent_flag", "synthetic"):
+            for v in ("919-555-0100", "9195550100", "919 555 0100", "919.555.0100"):
+                with self.subTest(col=col, value=v):
+                    self.assertTrue(self.mutate(**{col: v}), f"{col}={v!r} was accepted")
+        self.assertTrue(any("7 or more digits" in p for p in self.mutate(record_id="SYN-12345678")))
+        self.assertTrue(any("7 or more digits" in p for p in self.mutate(property_id="SYN-P1234567")))
+        self.assertEqual(self.mutate(record_id="SYN-123456"), [])     # 6 digits is the longest id
+        self.assertEqual(self.mutate(measurer="analytic_generator"), [])
+
+    def test_enum_values_are_accepted(self):
+        for col, allowed in regmod.ENUMS.items():
+            for v in allowed:
+                with self.subTest(col=col, value=v):
+                    self.assertEqual(self.mutate(**{col: v}), [], f"{col}={v!r}")
+
+    def test_other_rejections(self):
         self.assertTrue(any("not a synthetic id" in p for p in self.mutate(record_id="12345")))
         self.assertTrue(any("not a synthetic id" in p for p in self.mutate(property_id="a1b2c3")))
-        self.assertTrue(any("synthetic must be" in p for p in self.mutate(synthetic="no")))
+        self.assertTrue(any("synthetic" in p and "allowlist" in p for p in self.mutate(synthetic="no")))
         self.assertTrue(any("roof_class" in p for p in self.mutate(roof_class="barn")))
-        self.assertTrue(any("split must" in p for p in self.mutate(split="validation")))
+        self.assertTrue(any("split" in p for p in self.mutate(split="validation")))
         self.assertTrue(any("empty measurer" in p for p in self.mutate(measurer="")))
-        self.assertTrue(any("real-world" in p for p in self.mutate(measurer="Hover export")))
-        self.assertTrue(any("real-world" in p for p in self.mutate(capture_conditions="12 Main Street")))
-        self.assertTrue(any("real-world" in p for p in self.mutate(measurer="jobnimbus")))
-        self.assertTrue(any("characters outside" in p for p in self.mutate(measurer="someone@example.com")))
-        self.assertTrue(any("characters outside" in p for p in self.mutate(capture_device="iPhone, 12")))
         self.assertTrue(any("consent_flag" in p for p in self.mutate(consent_flag="yes")))
-        self.assertTrue(any("date" in p for p in self.mutate(date="12/02/2026")))
         self.assertTrue(any("photo_count" in p for p in self.mutate(photo_count="-1")))
+        self.assertTrue(any("photo_count" in p for p in self.mutate(photo_count="1234")))
+        self.assertTrue(any("longer than 40" in p for p in self.mutate(measurer="analytic_generator" * 300)))
+        self.assertTrue(any("allowlist" in p for p in self.mutate(capture_device="iPhone, 12")))
+
+    def test_date_is_a_real_date_and_the_only_digit_run_exemption(self):
+        self.assertEqual(self.mutate(date="2026-12-02"), [])
+        for v in ("12/02/2026", "2026-13-45", "2026-02-30", "20261202", "2026-12-2", "919-555-0100"):
+            with self.subTest(value=v):
+                self.assertTrue(any("date must be a real calendar date" in p for p in self.mutate(date=v)), v)
+
+    def test_header_only_registry_is_invalid(self):
+        h, _ = self.rows()
+        self.assertEqual(regmod.validate_rows(h, [], CFG["roof_classes"]), ["registry has a header but no rows"])
 
     def test_duplicate_and_property_on_both_sides(self):
         h, rows = self.rows()
@@ -474,6 +675,13 @@ class BlackBox(unittest.TestCase):
             self.assertTrue(rel.endswith((".py", ".md", ".json", ".csv")), f"unexpected file type {rel}")
             text = read(path)
             self.assertIsNone(self.NAMES.search(text), f"{rel}: staff name {self.NAMES.search(text)}")
+
+    def test_gitignore_covers_pycache_and_readme_says_guard_is_static(self):
+        root = os.path.dirname(EVAL)
+        self.assertIn("eval/**/__pycache__/", read(os.path.join(root, ".gitignore")).splitlines())
+        readme = read(os.path.join(EVAL, "README.md"))
+        self.assertIn("static only", readme)
+        self.assertIn("must map field measurements onto the public `edges[].key` and `facets[].id`", readme)
 
     def test_fixtures_are_synthetic(self):
         for rec in jload("truth.json") + jload("pred.json"):

@@ -1,6 +1,6 @@
 {
   "schema": "measurenow.eval-pred.v1",
-  "note": "SYNTHETIC fixture; SYN-0003 is in Export JSON shape, SYN-0004 is incomplete with stray numbers that must be ignored, SYN-0005 is a refusal",
+  "note": "SYNTHETIC fixture; SYN-0003 is in Export JSON shape, SYN-0004 is incomplete (two reason codes) with stray numbers that must be ignored, SYN-0005 is a refusal",
   "records": [
     {
       "record_id": "SYN-0001",
@@ -171,7 +171,11 @@
         "missing": [
           "pitch_reference"
         ],
-        "blocking": [],
+        "blocking": [
+          {
+            "code": "ridge_not_centered"
+          }
+        ],
         "warnings": [],
         "total_area_sqft": 99999.0,
         "squares": 999.99,

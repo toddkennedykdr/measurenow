@@ -12,8 +12,8 @@ pitch `0.5` rise per 12, both inclusive (`<=`).
 | SYN-0001 | gable | heldout | complete (API shape) | 1200 ms |
 | SYN-0002 | gable | heldout | complete (API shape) | 800 ms |
 | SYN-0003 | hip | train | complete (Export JSON shape, numbers are in `report`) | 2000 ms |
-| SYN-0004 | gable | heldout | **incomplete** (`provisional`). It carries stray numbers (area 99999, a facet, an edge, a `partial` block) that must be ignored | 1500 ms |
-| SYN-0005 | gable | heldout | **rejected** (HTTP 400, `error` body) | 100 ms |
+| SYN-0004 | gable | heldout | **incomplete** (`provisional`) citing two public reason codes: `missing: ["pitch_reference"]` and `blocking: [{"code": "ridge_not_centered"}]`. It also carries stray numbers (area 99999, a facet, an edge, a `partial` block) that must be ignored | 1500 ms |
+| SYN-0005 | gable | heldout | **rejected** (HTTP 400, body `{"error": "plan_rake1_does_not_reach_ridge"}`) | 100 ms |
 
 ## 1. Area error (signed % = (pred - truth) x 100 / truth)
 
@@ -94,8 +94,26 @@ Verified label on a non-complete result: 0 in every group.
 - gable `[100, 800, 1200, 1500]`: p50 h = 1.5 -> 800 + 0.5 x 400 = **1000**; p90 h = 2.7 -> 1200 + 0.7 x 300 = **1410**; max **1500**
 - hip `[2000]`: p50 = p90 = max = **2000**
 
-## 6. G-Release check (gable class, held-out jobs = 0001, 0002, 0004, 0005; same numbers as the gable column)
+## 6. Refusal-reason distribution (06 section 3)
 
-Median 2.5 <= 3.0 PASS; P90 2.9 <= 5.0 PASS; edge pass 0.6667 >= 0.9 FAIL; pitch pass 0.75 >= 0.9 FAIL;
+Only the public codes are read: a rejected job's `error`, an incomplete job's `missing` and `blocking` codes. A job that
+cites two codes counts once under each, so the shares can add up to more than the incomplete rate.
+
+| Group | Outcome | Reason code | Jobs | Share of the group's jobs |
+|---|---|---|---|---|
+| overall (5 jobs) | rejected | `plan_rake1_does_not_reach_ridge` | 1 | 1/5 = **20%** |
+| overall | incomplete | `pitch_reference` | 1 | 1/5 = **20%** |
+| overall | incomplete | `ridge_not_centered` | 1 | 1/5 = **20%** |
+| gable (4 jobs) | rejected | `plan_rake1_does_not_reach_ridge` | 1 | 1/4 = **25%** |
+| gable | incomplete | `pitch_reference` | 1 | 1/4 = **25%** |
+| gable | incomplete | `ridge_not_centered` | 1 | 1/4 = **25%** |
+| hip (1 job) | none | | 0 | 0 |
+
+Check: overall incomplete 1 job (0.2) and rejected 1 job (0.2), as in section 2; the two incomplete codes belong to the
+same single job.
+
+## 7. G-Release check (gable class, held-out jobs = 0001, 0002, 0004, 0005; same numbers as the gable column)
+
+Gates compare with a 1e-9 slack (an exact 3% error passes `<= 3.0`). Median 2.5 <= 3.0 PASS; P90 2.9 <= 5.0 PASS; edge pass 0.6667 >= 0.9 FAIL; pitch pass 0.75 >= 0.9 FAIL;
 incomplete + rejected 0.5 <= 0.2 FAIL; verified-label count 0 <= 0 PASS; held-out properties 4 >= 30 FAIL;
 overall **NOT MET**. Bias and processing-time limits are TBD in `config.json` (06 gives none) and are not evaluated.

@@ -23,7 +23,8 @@ SHAPE = {
                "(schema measurenow.gable-export.v1, its `report` object)",
     "contract_version": "as of 1631abb (backend identical at 28fa5a3)",
     "fields_read": ["status", "verified", "total_area_sqft", "squares", "facets[].id", "facets[].pitch_x12",
-                    "edges[].key", "edges[].class", "edges[].length_ft", "error (refusals)"],
+                    "edges[].key", "edges[].class", "edges[].length_ft", "error (refusals)",
+                    "missing[] and blocking[] codes (why a result is incomplete)"],
 }
 
 
@@ -56,6 +57,8 @@ def build(cfg, reg_rows, pred_recs, truth_recs, split="all"):
         if n["record_id"] in preds:
             raise metrics.EvalInputError(f"duplicate prediction record {n['record_id']}")
         preds[n["record_id"]] = n
+    if not truths:
+        raise metrics.EvalInputError("no jobs: the truth file has no records, so there is nothing to evaluate")
     unknown = sorted(set(truths) - set(cls_of))
     if unknown:
         raise metrics.EvalInputError(f"truth records not in the registry: {', '.join(unknown)}")
@@ -72,6 +75,8 @@ def build(cfg, reg_rows, pred_recs, truth_recs, split="all"):
         s.update(roof_class=reg["roof_class"], split=reg["split"], property_id=reg["property_id"])
         scored.append(s)
     chosen = [s for s in scored if split == "all" or s["split"] == split]
+    if not chosen:
+        raise metrics.EvalInputError(f"no jobs: none of the {len(scored)} truth records is in the {split!r} split")
     groups = {"overall": metrics.aggregate(chosen)}
     by_class = {}
     for c in cfg["roof_classes"]:
@@ -99,7 +104,10 @@ def _check(name, cfgkey, cfg, observed, op, blocking=True, note=""):
     elif observed is None:
         row["result"] = "N/A"
     else:
-        row["result"] = "PASS" if (observed <= t["value"] if op == "<=" else observed >= t["value"]) else "FAIL"
+        # gates carry the same documented slack as the edge and pitch tolerances (metrics.EPS = 1e-9), so an exact 3%
+        # error that computes as 3.0000000000000067 still passes "<= 3.0"
+        lim, eps = t["value"], metrics.EPS
+        row["result"] = "PASS" if (observed <= lim + eps if op == "<=" else observed >= lim - eps) else "FAIL"
     return row
 
 
@@ -166,6 +174,17 @@ def group_table(groups):
     return head + "".join(f"| {n} | " + " | ".join(fn(groups[k]) for k in names) + " |\n" for n, fn in rows)
 
 
+def reason_table(groups):
+    out = "| Group | Outcome | Reason code | Jobs | % of the group's jobs |\n|---|---|---|---|---|\n"
+    n = 0
+    for gname, g in groups.items():
+        for outcome in ("rejected", "incomplete"):
+            for code, d in g["refusal_reasons"][outcome].items():
+                out += f"| {gname} | {outcome} | `{code}` | {d['n_jobs']} | {d['share_of_all_jobs'] * 100:.1f}% |\n"
+                n += 1
+    return out if n else "No incomplete or rejected jobs.\n"
+
+
 def edge_class_table(groups):
     out = "| Group | Edge class | Accepted pass | Intent-to-measure pass |\n|---|---|---|---|\n"
     for gname, g in groups.items():
@@ -182,7 +201,10 @@ def render_md(rep):
           f"Shape evaluated: {rep['shape']['targets']}; contract as of {rep['shape']['contract_version'].replace('as of ', '')}.\n",
           f"Split selected: `{rep['split_selected']}`. Jobs scored: {rep['counts']['records_scored']} (registry rows without truth: {rep['counts']['registry_rows_without_truth']}; train {rep['counts']['records_by_split']['train']}, held-out {rep['counts']['records_by_split']['heldout']}).\n",
           "Incomplete and rejected jobs are never dropped: they are counted in the rates, and the intent-to-measure rows count them as failures (see eval/README.md).\n",
-          "## Metrics by roof class\n", group_table(groups), "\n### Edge-length pass rate by edge class\n", edge_class_table(groups)]
+          "## Metrics by roof class\n", group_table(groups), "\n### Edge-length pass rate by edge class\n", edge_class_table(groups),
+          "\n### Refusal-reason distribution (06 section 3)\n",
+          "Rejected jobs: the public `error` code. Incomplete jobs: every public `missing` / `blocking` code the job cites (a job can cite several, so the shares can add up to more than the incomplete rate).\n",
+          reason_table(groups)]
     g = rep["gate"]
     md.append(f"\n## G-Release check, {g['roof_class']} class, held-out set (PROPOSED thresholds, informational only)\n")
     if not g["rows"]:
