@@ -1,0 +1,11 @@
+# MN-05 photo-qc runtime dependencies, fully pinned (direct + transitive). Python >= 3.11 (tested on 3.13.5).
+# Licenses: see LICENSES.md. All permissive (BSD / MIT / HPND / Apache-2.0). No OpenCV (its wheels bundle LGPL FFmpeg).
+numpy==2.5.5
+pillow==13.0.0
+scipy==1.18.1
+scikit-image==0.26.0
+networkx==3.7
+imageio==2.38.2
+tifffile==2026.11.26
+packaging==26.4
+lazy-loader==0.6

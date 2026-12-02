@@ -1,0 +1,52 @@
+{
+  "thresholds_version": "doc04-v0.1+synthetic-calib-2",
+  "_notes": {
+    "status": "PROPOSED starting points from 04-capture-protocol.md (draft v0.1). Not tuned on real photos: no labeled real set exists yet. blur.min_laplacian_var, blur.min_directional_var, exposure.min_mean_luma, exposure.max_shadow_pct, lens range overlap.min_inliers and overlap.min_hull_fraction are set against the SYNTHETIC set only and must be re-tuned in the pilot.",
+    "doc04": "resolution long edge >= 3000 px; digital zoom ratio 1 or absent; < 5% clipped highlights on the roof region; EXIF focal length + dimensions; overlap vs previous shot >= threshold"
+  },
+  "analysis": {
+    "long_edge_px": 1600,
+    "overlap_long_edge_px": 640,
+    "max_pixels": 200000000
+  },
+  "blur": {
+    "severity": "fail",
+    "min_laplacian_var": 40.0,
+    "min_directional_var": 25.0,
+    "normalize_mean_luma_to": 128.0
+  },
+  "exposure": {
+    "severity": "fail",
+    "roi": {"x0": 0.10, "x1": 0.90, "y0": 0.25, "y1": 0.95},
+    "highlight_level": 250,
+    "max_clipped_highlight_pct": 5.0,
+    "shadow_level": 15,
+    "max_shadow_pct": 40.0,
+    "min_mean_luma": 40.0
+  },
+  "resolution": {
+    "severity": "fail",
+    "min_long_edge_px": 3000,
+    "max_digital_zoom_ratio": 1.01
+  },
+  "lens": {
+    "severity": "fail",
+    "main_lens_35mm_equiv_mm_min": 22.0,
+    "main_lens_35mm_equiv_mm_max": 30.0
+  },
+  "exif": {
+    "severity": "warn",
+    "required": ["focal_length", "image_dimensions"]
+  },
+  "overlap": {
+    "severity": "fail",
+    "min_inliers": 20,
+    "min_hull_fraction": 0.2,
+    "orb_keypoints": 600,
+    "orb_fast_threshold": 0.05,
+    "match_max_ratio": 0.8,
+    "ransac_residual_px": 6.0,
+    "ransac_max_trials": 1000,
+    "random_seed": 0
+  }
+}
