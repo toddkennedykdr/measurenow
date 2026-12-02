@@ -137,7 +137,17 @@ check('the left-hand shots (6 rear-left corner, 7 left side, 8 front-left corner
 check('shot 5 (rear) is straight across the house from shot 1', pos[4][0] === HOUSE_X && pos[4][1] === Math.min(...pos.map(p => p[1])));
 check('the right side (3) mirrors the left side (7) at the house\'s middle height', pos[2][1] === pos[6][1] && pos[2][0] - HOUSE_X === HOUSE_X - pos[6][0]);
 check('labels and the plan agree: shot 3 is "Right side", shot 7 is "Left side"', copy.SHOTS[2].label === 'Right side' && copy.SHOTS[6].label === 'Left side' && copy.SHOTS[1].label === 'Front-right corner' && copy.SHOTS[7].label === 'Front-left corner');
-check('the plan says whose left and right it is (screen text, intro and the drawing\'s description)', text(all.intro).includes(copy.PLAN_NOTE) && h(el(PP.ProgressPath, { current: 3, states })).includes(copy.PLAN_NOTE));
+check('the plan says whose left and right it is (intro screen and the plan itself)', text(all.intro).includes(copy.PLAN_NOTE) && h(el(PP.ProgressPath, { current: 3, states })).includes(copy.PLAN_NOTE));
+{
+  // QC note at 3ff97c4: the street-view note must be on the shot screen itself, not inside Framing tips and not screen-reader only
+  const coach = all.coach3;
+  const visible = coach.replace(/<details[\s\S]*?<\/details>/g, '').replace(/<p class="cap-sr">[\s\S]*?<\/p>/g, '').replace(/aria-label="[^"]*"/g, '');
+  check('every standard shot screen shows the street-view left/right note outside Framing tips, as visible text, exact string',
+    [1, 2, 3, 4, 5, 6, 7, 8].every(n => { const c = all['coach' + n].replace(/<details[\s\S]*?<\/details>/g, '').replace(/<p class="cap-sr">[\s\S]*?<\/p>/g, '').replace(/aria-label="[^"]*"/g, ''); return text(c).includes(copy.PLAN_NOTE); })
+    && /data-testid="plan-note-shot"/.test(visible));
+  check('the note is said once to screen readers (not repeated in the plan description)', (text(coach).split(copy.PLAN_NOTE).length - 1) === 1 && !/aria-label="[^"]*as you see them/.test(coach));
+  check('the left/right note string is unchanged from the QC-passed copy', copy.PLAN_NOTE === 'Left and right are as you see them from the street, facing the front of the house.');
+}
 
 console.log('\n# "Use this photo anyway"');
 const resultFail = h(el(S.ResultSheet, { kind: 'fail', shotNo: 3, label: 'Right side', reasons: ['blur'], previewUrl: null, canUseAnyway: true, onRetake: noop, onContinue: noop, onUseAnyway: noop }));

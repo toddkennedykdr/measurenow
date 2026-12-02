@@ -16,8 +16,8 @@ export function ProgressPath({ current, states }: { current: number; states: Sta
   return (
     <div className="cap-progress">
       <p className="cap-progress__text" aria-live="polite"><strong>Photo {current} of 8 · {SHOTS[current - 1].label}</strong></p>
-      <p className="cap-sr">{label} {PLAN_NOTE}</p>
-      <svg viewBox="0 0 200 154" className="cap-progress__plan" role="img" aria-label={`${label} ${PLAN_NOTE}`} focusable="false">
+      <p className="cap-sr">{label}</p>
+      <svg viewBox="0 0 200 154" className="cap-progress__plan" role="img" aria-label={label} focusable="false">
         <rect x="62" y="40" width="76" height="52" rx="4" fill="#e8effc" stroke="#0a1628" strokeWidth="2" />
         <text x="100" y="70" textAnchor="middle" className="cap-progress__house">House</text>
         <text x="100" y="152" textAnchor="middle" className="cap-progress__street">street</text>
@@ -32,6 +32,8 @@ export function ProgressPath({ current, states }: { current: number; states: Sta
           );
         })}
       </svg>
+      {/* Visible on the shot screen itself (not only in Framing tips or to screen readers): whose left and right the plan uses. */}
+      <p className="cap-p cap-plan-note" data-testid="plan-note-shot">{PLAN_NOTE}</p>
       <ol className="cap-dots" aria-hidden="true">
         {states.map((s, i) => (
           <li key={i} className={`cap-dot cap-dot--${s}${i + 1 === current ? ' cap-dot--current' : ''}`}>{SYMBOL[s] || i + 1}</li>

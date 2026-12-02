@@ -578,10 +578,10 @@ class GuardsAreReversible(unittest.TestCase):
     def test_down_reopens_and_up_recloses(self):
         db = PG.create_db("guards_roundtrip")
         migrate.up(db)
-        self.assertEqual(migrate.down(db, to=4), [6, 5])
+        self.assertEqual(migrate.down(db, to=4), [7, 6, 5])
         self.assertEqual(q(db, "SELECT count(*) FROM pg_trigger WHERE tgname IN ('roof_edits_no_truncate','capture_sessions_protect_consent')"), "0")
         self.assertIn("BEFORE INSERT ON", q(db, "SELECT pg_get_triggerdef(oid) FROM pg_trigger WHERE tgname='photos_require_consent'"))
-        self.assertEqual(migrate.up(db), [5, 6])
+        self.assertEqual(migrate.up(db), [5, 6, 7])
         self.assertEqual(q(db, "SELECT count(*) FROM pg_trigger WHERE tgname IN ('roof_edits_no_truncate','capture_sessions_protect_consent')"), "2")
         self.assertIn("INSERT OR UPDATE OF session_id", q(db, "SELECT pg_get_triggerdef(oid) FROM pg_trigger WHERE tgname='photos_require_consent'"))
 
@@ -623,22 +623,97 @@ class PhotoQcOverrides(unittest.TestCase):
         self.assertTrue(ok, err)
         rejected(self, self.ins(check=None, reasons="'{portrait_orientation}'"), "photo_qc_overrides_one_without_check")
 
-    def test_rows_cannot_be_edited_and_go_with_their_photo(self):
+    def test_rows_cannot_be_edited_and_do_not_vanish_with_their_photo(self):
         ok, err = H.try_sql(DB, self.ins())
         self.assertTrue(ok, err)
         rejected(self, f"UPDATE capture.photo_qc_overrides SET overridden_by_ref='user:2' WHERE photo_id='{self.pid}'", "cannot be changed")
-        ok, err = H.try_sql(DB, f"DELETE FROM capture.photos WHERE id='{self.pid}'")
+        # 0007: the photo (and the check run) can no longer be deleted out from under the record
+        rejected(self, f"DELETE FROM capture.photos WHERE id='{self.pid}'", "photo_qc_overrides_photo_id_fkey")
+        rejected(self, f"DELETE FROM capture.photo_quality_checks WHERE id='{self.cid}'", "qc_overrides_same_photo_check")
+        self.assertEqual(q(DB, f"SELECT count(*) FROM capture.photo_qc_overrides WHERE photo_id='{self.pid}'"), "1")
+
+    def test_a_photo_without_an_override_can_still_be_deleted(self):
+        other = photo(self.sid, shot=5)
+        ok, err = H.try_sql(DB, f"DELETE FROM capture.photos WHERE id='{other}'")
         self.assertTrue(ok, err)
-        self.assertEqual(q(DB, f"SELECT count(*) FROM capture.photo_qc_overrides WHERE photo_id='{self.pid}'"), "0")
 
     def test_down_removes_it_and_up_restores_it(self):
         db = PG.create_db("override_roundtrip")
         migrate.up(db)
-        self.assertEqual(migrate.down(db, to=5), [6])
+        self.assertEqual(migrate.down(db, to=5), [7, 6])
         self.assertEqual(q(db, "SELECT count(*) FROM pg_tables WHERE tablename='photo_qc_overrides'"), "0")
         self.assertEqual(q(db, "SELECT count(*) FROM pg_constraint WHERE conname='quality_checks_photo_id_id'"), "0")
-        self.assertEqual(migrate.up(db), [6])
+        self.assertEqual(migrate.up(db, to=6), [6])
         self.assertEqual(q(db, "SELECT count(*) FROM pg_tables WHERE tablename='photo_qc_overrides'"), "1")
+
+
+class PhotoQcOverridesAppendOnly(unittest.TestCase):
+    """0007 (Tester LOW-1 at 3ff97c4): DELETE and TRUNCATE are refused, like roof_edits."""
+
+    def setUp(self):
+        self.sid = session()
+        self.pid = photo(self.sid, shot=2)
+        self.cid = q(DB, f"INSERT INTO capture.photo_quality_checks (photo_id, thresholds_version, overall_status, fail_reasons) "
+                         f"VALUES ('{self.pid}', 'pilot-0', 'fail', '{{blur}}') RETURNING id").splitlines()[0]
+        ok, err = H.try_sql(DB, f"INSERT INTO capture.photo_qc_overrides (photo_id, quality_check_id, failed_reasons, overridden_by_ref) "
+                                f"VALUES ('{self.pid}', '{self.cid}', '{{blur}}', 'user:1001')")
+        self.assertTrue(ok, err)
+        self.before = int(q(DB, "SELECT count(*) FROM capture.photo_qc_overrides"))
+
+    def intact(self):
+        self.assertEqual(int(q(DB, "SELECT count(*) FROM capture.photo_qc_overrides")), self.before)
+        self.assertEqual(q(DB, f"SELECT count(*) FROM capture.photo_qc_overrides WHERE photo_id='{self.pid}'"), "1")
+
+    def test_delete_is_refused(self):
+        rejected(self, f"DELETE FROM capture.photo_qc_overrides WHERE photo_id='{self.pid}'", "append-only")
+        rejected(self, "DELETE FROM capture.photo_qc_overrides", "append-only")
+        self.intact()
+
+    def test_truncate_is_refused_directly_and_by_cascade(self):
+        rejected(self, "TRUNCATE capture.photo_qc_overrides", "append-only")
+        rejected(self, "TRUNCATE capture.photo_qc_overrides RESTART IDENTITY", "append-only")
+        rejected(self, "TRUNCATE capture.photo_quality_checks CASCADE", "append-only")
+        rejected(self, "TRUNCATE capture.photos CASCADE", "append-only")
+        self.intact()
+
+    def test_refused_for_a_role_granted_delete_and_truncate(self):
+        if q(DB, "SELECT count(*) FROM pg_roles WHERE rolname='mn06_app'") == "1":
+            H.try_sql(DB, "DROP OWNED BY mn06_app; DROP ROLE mn06_app")
+        ok, err = H.try_sql(DB, "CREATE ROLE mn06_app LOGIN; GRANT USAGE ON SCHEMA capture TO mn06_app; "
+                                "GRANT SELECT, INSERT, UPDATE, DELETE, TRUNCATE ON ALL TABLES IN SCHEMA capture TO mn06_app")
+        self.assertTrue(ok, err)
+        try:
+            app = migrate.Db(str(PG.sock), PG.port, "constraints", "mn06_app", PG.psql)
+            for sql in ("DELETE FROM capture.photo_qc_overrides", "TRUNCATE capture.photo_qc_overrides",
+                        "UPDATE capture.photo_qc_overrides SET overridden_by_ref='user:9'"):
+                ok, err = H.try_sql(app, sql)
+                self.assertFalse(ok, sql)
+            self.intact()
+        finally:
+            H.try_sql(DB, "REVOKE ALL ON ALL TABLES IN SCHEMA capture FROM mn06_app; REVOKE USAGE ON SCHEMA capture FROM mn06_app; DROP ROLE mn06_app")
+
+    def test_guards_are_row_and_statement_level_triggers(self):
+        d = q(DB, "SELECT pg_get_triggerdef(oid) FROM pg_trigger WHERE tgname='photo_qc_overrides_no_delete'")
+        self.assertIn("BEFORE DELETE", d)
+        self.assertIn("FOR EACH ROW", d)
+        t = q(DB, "SELECT pg_get_triggerdef(oid) FROM pg_trigger WHERE tgname='photo_qc_overrides_no_truncate'")
+        self.assertIn("BEFORE TRUNCATE", t)
+        self.assertIn("FOR EACH STATEMENT", t)
+
+    def test_down_restores_0006_exactly_and_up_recloses(self):
+        db = PG.create_db("override_guard_roundtrip")
+        migrate.up(db)
+        guards = "SELECT count(*) FROM pg_trigger WHERE tgname IN ('photo_qc_overrides_no_delete','photo_qc_overrides_no_truncate')"
+        fk = "SELECT confdeltype FROM pg_constraint WHERE conname='photo_qc_overrides_photo_id_fkey'"
+        self.assertEqual(q(db, guards), "2")
+        self.assertEqual(q(db, fk), "r")
+        self.assertEqual(migrate.down(db, to=6), [7])
+        self.assertEqual(q(db, guards), "0")
+        self.assertEqual(q(db, fk), "c")
+        self.assertEqual(q(db, "SELECT count(*) FROM pg_proc WHERE proname='qc_overrides_append_only'"), "0")
+        self.assertEqual(migrate.up(db), [7])
+        self.assertEqual(q(db, guards), "2")
+        self.assertEqual(q(db, fk), "r")
 
 
 class NoBlobs(unittest.TestCase):

@@ -42,6 +42,7 @@
 .cap-progress__text { margin: 0; font-size: 18px; text-align: center; }
 .cap-progress__plan { width: 100%; max-width: 128px; height: auto; }
 .cap-progress__house, .cap-progress__street { font-size: 11px; fill: var(--navy); font-weight: 700; }
+.cap-plan-note { color: var(--text-2); text-align: center; max-width: 34ch; }
 .cap-progress__state { margin: 0; font-weight: 700; }
 .cap-station { fill: #fff; stroke: var(--navy); stroke-width: 2; }
 .cap-station--done { fill: var(--success); stroke: var(--success); }

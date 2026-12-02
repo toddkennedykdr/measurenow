@@ -37,7 +37,7 @@ database only, with the existing guarded runner:
 
     python3 capture-schema/migrate.py up --host <socket dir> --port <port> --dbname <db> --user <user>
 
-The routes check that the schema is at version 6 or later (0006 adds the override table) and answer `503` (`capture_schema_not_migrated`) if not.
+The routes check that the schema is at version 7 or later (0006 adds the override table, 0007 makes it append-only) and answer `503` (`capture_schema_not_migrated`) if not.
 
 ## Node calls photo-qc through a child process
 

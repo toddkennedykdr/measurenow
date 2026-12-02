@@ -162,7 +162,9 @@ try {
     const cur = document.querySelector('.cap-station--current'); const all = [...document.querySelectorAll('svg.cap-progress__plan circle.cap-station')];
     return all.length === 8 && Number(cur.getAttribute('cx')) > 100 && Number(all[6].getAttribute('cx')) < 100 && Number(all[0].getAttribute('cy')) > Number(all[4].getAttribute('cy'));
   }));
-  check('the coach screen carries the left/right note for the plan', (await page.locator('svg.cap-progress__plan').getAttribute('aria-label')).includes('as you see them from the street'));
+  check('the shot screen shows the street-view left/right note as visible text, with Framing tips closed', await page.getByTestId('plan-note-shot').isVisible()
+    && (await page.getByTestId('plan-note-shot').innerText()) === 'Left and right are as you see them from the street, facing the front of the house.'
+    && !(await page.locator('details.cap-details').evaluate(d => d.open)));
   check('mid-capture: the guide shows the photo number, the tip and the safety line', /Photo 3 of 8/.test(await body()) && (await page.getByTestId('shot-tip').innerText()).length > 20 && (await body()).includes('ground'));
   // a blurry photo for shot 3: the result sheet says what to do
   await send('blurry.jpg');
