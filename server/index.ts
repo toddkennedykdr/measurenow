@@ -13,6 +13,7 @@ import { authRouter } from './routes/auth';
 import { adminRouter } from './routes/admin';
 import { reportsRouter } from './routes/reports';
 import { jnRouter } from './routes/jobnimbus';
+import { captureEnabled } from './capture/flag';
 
 dotenv.config();
 
@@ -129,6 +130,11 @@ app.use('/api/jn', jnRouter);
 app.use('/api/roof', roofRouter);
 app.use('/api/roof', inspectRouter);
 app.use('/api/lead', leadRouter);
+// MN-04 photo capture: only when CAPTURE_UX_ENABLED is on. Off: nothing is loaded and these paths 404 like any unknown /api path.
+if (captureEnabled()) {
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  app.use('/api/capture', require('./capture/routes').captureRouter);
+}
 
 // Unknown API paths: JSON 404 (never the SPA shell)
 app.use('/api', (_req, res) => {
