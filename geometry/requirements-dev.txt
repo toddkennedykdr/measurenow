@@ -1,0 +1,2 @@
+# Tests use the standard-library unittest runner; no dev dependencies required.
+# (pytest also works if you already have it, but it is not required or pinned here.)

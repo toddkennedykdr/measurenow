@@ -1,0 +1,2 @@
+# MN-02 geometry library: Python standard library only (tested on Python 3.13).
+# No third-party runtime dependencies, so nothing to pin. Requires Python >= 3.9.
