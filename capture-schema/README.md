@@ -45,7 +45,7 @@ python3 capture-schema/migrate.py down   --host localhost --port 5432 --dbname s
 ```
 
 What the tests cover: up, down, up again (identical schema fingerprint, nothing left behind after down), each step down then up, failed migration rolls back,
-only the `capture` schema is touched, the runner refuses non-local hosts, and 42 schema assertions (consent, base64/overlong keys and files, EXIF size caps,
+only the `capture` schema is touched, the runner refuses non-local hosts, and 57 schema assertions (consent, base64/overlong keys and files, EXIF size caps,
 shot numbering, FK RESTRICT/CASCADE behavior, same-session photo tags, unique live primary/secondary references, append-only edit log, MN-02 edge-class parity).
 
 ## Migrations
@@ -55,6 +55,7 @@ shot numbering, FK RESTRICT/CASCADE behavior, same-session photo tags, unique li
 | 0002 | photos_exif_quality | `photos`, `photo_exif`, `photo_quality_checks`, `recapture_requests`; enum `shot_kind`; consent-required trigger |
 | 0003 | roof_graphs_references | `roof_graph_versions` (MN-02 graph JSON), `reference_measurements` |
 | 0004 | manual_edit_provenance | `roof_edits` (append-only) |
+| 0005 | consent_update_and_truncate_guards | closes Tester LOW-A/B/C: consent trigger also covers UPDATE (photo moves; clearing or changing consent while photos exist), and a `BEFORE TRUNCATE` guard on `roof_edits` |
 
 ## ER summary
 ```
@@ -75,7 +76,7 @@ Child records use `ON DELETE RESTRICT` against sessions/photos (originals and pr
 splits for one `property_key`. Status flow `draft -> capturing -> submitted -> manual_review|complete`, or `withdrawn`. `report_label` (provisional/verified) only after submit.
 Constraints: no session leaves `draft` without consent and the ground-only safety acknowledgement (doc 04 rule 1).
 Consent: `consent_given`, `consent_at`, `consent_source` (in_app_checkbox / signed_form / verbal_recorded / staff_attested), `consent_text_version`, `consent_withdrawn_at`;
-a CHECK requires all of the first four together, withdrawal forces status `withdrawn`, and a trigger blocks new photos on a session without consent or after withdrawal.
+a CHECK requires all of the first four together, withdrawal forces status `withdrawn`, and a trigger blocks new photos on a session without consent or after withdrawal, and also blocks moving a photo (UPDATE of `session_id`) onto such a session. While a session has photos its consent is frozen: clearing or changing it is rejected, and the only allowed change is the withdrawal path (`consent_withdrawn_at` + status `withdrawn`), which cannot be undone. A new consent needs a new session.
 Also: `capture_mode`, `capture_device_model`, capped `capture_conditions` JSON, `started_at`/`submitted_at` (for the 3-5 minute target), `protocol_version`.
 
 ### photos, EXIF, quality (doc 04)
@@ -106,7 +107,7 @@ Originals are write-once (no overwrite, versioning on); `sha256` is verified aft
 Corrections set `superseded_at` and add a new row, so history is kept. Missing primary reference means the report can only be provisional; that rule is evaluated in the app (MN-10), not by the DB.
 
 ### Provenance of manual edits
-`roof_edits` is an **append-only** audit log (an UPDATE/DELETE trigger raises): `edit_kind` (vertex_move, edge_class_change, edge_add, edge_remove, facet_change, value_override), `target_key`, `before_value`/`after_value` JSON,
+`roof_edits` is an **append-only** audit log (UPDATE/DELETE row triggers raise, and a statement-level `BEFORE TRUNCATE` trigger raises, including for `TRUNCATE ... CASCADE` from a parent table): `edit_kind` (vertex_move, edge_class_change, edge_add, edge_remove, facet_change, value_override), `target_key`, `before_value`/`after_value` JSON,
 `source` (inspector_manual, ai_suggestion_accepted, sfm_fit, import, system), `actor_ref` (opaque `user:42`/`service:name`, validated by pattern so names cannot be stored), `reason`, optional `photo_id`, `created_at`, tied to the `graph_version` the edit produced.
 Test seed data uses only synthetic ids such as `user:1001`.
 
@@ -122,7 +123,7 @@ These are **proposals for Todd's decision**, not enforced by the schema beyond t
 1. Consent comes first: no photos are accepted without recorded consent (timestamp, source, wording version). The consent wording itself is still to be approved by Todd (README open question 4).
 2. Photos and EXIF GPS locate a customer's home: treat as personal data. Restrict bucket and DB access to the capture API and the Tester's evaluation role; keep GPS out of any export or report.
 3. Proposed retention (needs a decision): keep originals for the life of the pilot plus a fixed window, e.g. 24 months after the session; then delete objects, set `photos.purged_at`, and keep the hash and metadata so evaluation results stay reproducible. Not decided.
-4. Withdrawal: set `consent_withdrawn_at` and status `withdrawn` (new photos blocked). A purge job then deletes the objects and EXIF rows (raw EXIF and GPS), sets `purged_at`, and removes the session from any dataset registry export. Because `roof_edits` is append-only, a hard purge of a session needs a deliberate admin step (disable the trigger in a maintenance transaction); that is intentional friction.
+4. Withdrawal: set `consent_withdrawn_at` and status `withdrawn` (new photos blocked). A purge job then deletes the objects and EXIF rows (raw EXIF and GPS), sets `purged_at`, and removes the session from any dataset registry export. Because `roof_edits` is append-only, a hard purge of a session needs a deliberate admin step (disable the triggers in a maintenance transaction as a superuser); that is intentional friction.
 5. Held-out integrity: `dataset_split` is per property and the trigger refuses a property in two splits. Held-out photos never train anything; the Tester holds the split keys (doc 06).
 6. Homeowner-supplied photos, if ever allowed, are `capture_mode='homeowner_ground'` and ground-level only; drone captures need the Part 107 rules in doc 04.
 7. No address, name, phone or email is stored in these tables. The property id is a salted hash; actors are opaque refs.

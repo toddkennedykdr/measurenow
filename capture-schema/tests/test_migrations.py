@@ -1,5 +1,6 @@
 """Run the capture-schema migrations up, down and up again on a throwaway local Postgres."""
 import os
+import re
 import sys
 import unittest
 from pathlib import Path
@@ -114,8 +115,18 @@ class MigrationRoundTrip(unittest.TestCase):
         for v, name, up_p, down_p in migrate.discover():
             for p in (up_p, down_p):
                 text = p.read_text().lower()
-                for bad in ("public.", "drop schema", "truncate", "database_url", "copy ", "create extension"):
+                # strip SQL comments, then allow the word "truncate" only inside the
+                # "BEFORE TRUNCATE" guard trigger (0005); a TRUNCATE *command* is never allowed.
+                code = "\n".join(l.split("--")[0] for l in text.splitlines())
+                code_no_guard = re.sub(r"roof_edits_no_truncate|before\s+truncate\s+on\s+capture\.roof_edits", "", code)
+                for bad in ("public.", "drop schema", "database_url", "copy ", "create extension"):
                     self.assertNotIn(bad, text, f"{p.name} contains {bad!r}")
+                self.assertNotIn("truncate", code_no_guard, f"{p.name} contains a TRUNCATE command")
+                self.assertIsNone(re.search(r"(?m)^\s*truncate\b", code), f"{p.name} runs TRUNCATE")
+
+    def test_truncate_guard_exists_only_as_the_roof_edits_trigger(self):
+        guard = (migrate.MIGRATIONS_DIR / "0005_consent_update_and_truncate_guards.up.sql").read_text().lower()
+        self.assertIn("before truncate on capture.roof_edits", guard)
 
 
 class RunnerSafety(unittest.TestCase):

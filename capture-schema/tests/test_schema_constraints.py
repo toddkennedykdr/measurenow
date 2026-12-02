@@ -443,6 +443,149 @@ class EditProvenance(unittest.TestCase):
         self.assertTrue(ok, err)
 
 
+def move_sql(pid, new_sid, key_ext="jpg"):
+    return (f"UPDATE capture.photos SET session_id='{new_sid}', "
+            f"storage_key='captures/test/2026/{new_sid}/orig/{pid}.{key_ext}' WHERE id='{pid}'")
+
+
+CLEAR_CONSENT = ("UPDATE capture.capture_sessions SET status='draft', consent_given=false, consent_at=NULL, "
+                 "consent_source=NULL, consent_text_version=NULL, consent_withdrawn_at=NULL, "
+                 "ground_safety_ack_at=NULL WHERE id='{sid}'")
+
+
+class ConsentUpdateGuards(unittest.TestCase):
+    """Tester LOW-A and LOW-B (0005): consent holes on UPDATE paths."""
+
+    def test_low_a_consent_cannot_be_cleared_while_photos_exist(self):
+        sid = session()
+        photo(sid)
+        rejected(self, CLEAR_CONSENT.format(sid=sid), "consent cannot be cleared or changed while photos exist")
+        rejected(self, f"UPDATE capture.capture_sessions SET consent_given=false WHERE id='{sid}'",
+                 "consent cannot be cleared or changed while photos exist")
+        self.assertEqual(q(DB, f"SELECT consent_given FROM capture.capture_sessions WHERE id='{sid}'"), "t")
+        self.assertEqual(q(DB, f"SELECT count(*) FROM capture.photos WHERE session_id='{sid}'"), "1")
+
+    def test_low_a_consent_details_are_frozen_while_photos_exist(self):
+        sid = session()
+        photo(sid)
+        for col, val in (("consent_source", "'signed_form'"), ("consent_text_version", "'v2'"),
+                         ("consent_at", "now() - interval '1 day'")):
+            rejected(self, f"UPDATE capture.capture_sessions SET {col}={val} WHERE id='{sid}'", "consent cannot be cleared")
+
+    def test_low_a_explicit_withdrawal_path_still_works_and_cannot_be_undone(self):
+        sid = session()
+        photo(sid)
+        ok, err = H.try_sql(DB, f"UPDATE capture.capture_sessions SET consent_withdrawn_at=now(), status='withdrawn' WHERE id='{sid}'")
+        self.assertTrue(ok, err)
+        rejected(self, f"UPDATE capture.capture_sessions SET consent_withdrawn_at=NULL, status='capturing' WHERE id='{sid}'",
+                 "withdrawal cannot be undone")
+        rejected(self, CLEAR_CONSENT.format(sid=sid), "consent cannot be cleared or changed while photos exist")
+
+    def test_low_a_sessions_without_photos_can_still_be_reset_and_updated(self):
+        sid = session()
+        ok, err = H.try_sql(DB, CLEAR_CONSENT.format(sid=sid))
+        self.assertTrue(ok, err)
+        sid2 = session()
+        photo(sid2)
+        ok, err = H.try_sql(DB, f"UPDATE capture.capture_sessions SET roof_class='gable', roof_class_source='inspector', "
+                                f"status='submitted' WHERE id='{sid2}'")
+        self.assertTrue(ok, err)  # unrelated updates are unaffected
+
+    def test_low_b_photo_cannot_move_onto_a_session_without_consent(self):
+        sid = session()
+        pid = photo(sid)
+        no_consent = session(consent=False, status="draft")
+        rejected(self, move_sql(pid, no_consent), "customer consent is required")
+        self.assertEqual(q(DB, f"SELECT session_id FROM capture.photos WHERE id='{pid}'"), sid)
+
+    def test_low_b_photo_cannot_move_onto_a_withdrawn_session(self):
+        sid, other = session(), session()
+        photo(other, shot=2)
+        self.assertTrue(H.try_sql(DB, f"UPDATE capture.capture_sessions SET consent_withdrawn_at=now(), status='withdrawn' WHERE id='{other}'")[0])
+        pid = photo(sid)
+        rejected(self, move_sql(pid, other), "customer consent is required")
+
+    def test_low_b_move_to_a_consenting_session_and_unrelated_updates_still_work(self):
+        sid, other = session(), session()
+        pid = photo(sid)
+        ok, err = H.try_sql(DB, move_sql(pid, other))
+        self.assertTrue(ok, err)
+        ok, err = H.try_sql(DB, f"UPDATE capture.photos SET is_current=false, lens_used='main_1x' WHERE id='{pid}'")
+        self.assertTrue(ok, err)
+        # moving to a session that does not exist is still a clear error
+        rejected(self, move_sql(pid, new_id()), "unknown capture session")
+
+    def test_low_b_trigger_is_a_row_trigger_on_insert_and_update_of_session_id(self):
+        d = q(DB, "SELECT pg_get_triggerdef(oid) FROM pg_trigger WHERE tgname='photos_require_consent'")
+        self.assertIn("INSERT OR UPDATE OF session_id", d)
+
+
+class TruncateGuard(unittest.TestCase):
+    """Tester LOW-C (0005): TRUNCATE must not wipe the provenance log."""
+
+    def setUp(self):
+        self.sid = session()
+        photo(self.sid, shot=1)
+        ok, err = H.try_sql(DB, graph_sql(self.sid, 1, '{"vertices":{},"edges":[],"facets":[]}'))
+        self.assertTrue(ok, err)
+        ok, err = H.try_sql(DB, edit_sql(self.sid))
+        self.assertTrue(ok, err)
+        self.before = int(q(DB, "SELECT count(*) FROM capture.roof_edits"))
+        self.assertGreater(self.before, 0)
+
+    def assert_log_intact(self):
+        self.assertEqual(int(q(DB, "SELECT count(*) FROM capture.roof_edits")), self.before)
+
+    def test_truncate_roof_edits_is_rejected_for_the_superuser(self):
+        rejected(self, "TRUNCATE capture.roof_edits", "append-only")
+        rejected(self, "TRUNCATE capture.roof_edits RESTART IDENTITY", "append-only")
+        self.assert_log_intact()
+
+    def test_truncate_roof_edits_is_rejected_for_a_role_granted_truncate(self):
+        H.try_sql(DB, "DROP OWNED BY mn05_app; DROP ROLE IF EXISTS mn05_app") if q(DB, "SELECT count(*) FROM pg_roles WHERE rolname='mn05_app'") == "1" else None
+        ok, err = H.try_sql(DB, "CREATE ROLE mn05_app LOGIN; GRANT USAGE ON SCHEMA capture TO mn05_app; "
+                                "GRANT SELECT, INSERT, UPDATE, DELETE, TRUNCATE ON ALL TABLES IN SCHEMA capture TO mn05_app")
+        self.assertTrue(ok, err)
+        try:
+            app = migrate.Db(str(PG.sock), PG.port, "constraints", "mn05_app", PG.psql)
+            ok, err = H.try_sql(app, "TRUNCATE capture.roof_edits")
+            self.assertFalse(ok)
+            self.assertIn("append-only", err)
+            self.assert_log_intact()
+        finally:
+            H.try_sql(DB, "REVOKE ALL ON ALL TABLES IN SCHEMA capture FROM mn05_app; REVOKE USAGE ON SCHEMA capture FROM mn05_app; DROP ROLE mn05_app")
+
+    def test_cascading_truncate_from_a_parent_table_is_rejected_too(self):
+        rejected(self, "TRUNCATE capture.roof_graph_versions CASCADE", "append-only")
+        rejected(self, "TRUNCATE capture.capture_sessions CASCADE", "append-only")
+        self.assert_log_intact()
+        self.assertEqual(q(DB, f"SELECT count(*) FROM capture.capture_sessions WHERE id='{self.sid}'"), "1")
+
+    def test_update_and_delete_are_still_rejected(self):
+        rejected(self, f"UPDATE capture.roof_edits SET reason='x' WHERE session_id='{self.sid}'", "append-only")
+        rejected(self, f"DELETE FROM capture.roof_edits WHERE session_id='{self.sid}'", "append-only")
+        self.assert_log_intact()
+
+    def test_the_guard_is_a_statement_level_before_truncate_trigger(self):
+        d = q(DB, "SELECT pg_get_triggerdef(oid) FROM pg_trigger WHERE tgname='roof_edits_no_truncate'")
+        self.assertIn("BEFORE TRUNCATE", d)
+        self.assertIn("FOR EACH STATEMENT", d)
+
+
+class GuardsAreReversible(unittest.TestCase):
+    """0005 down really restores the 0002/0004 behaviour, and up closes the holes again."""
+
+    def test_down_reopens_and_up_recloses(self):
+        db = PG.create_db("guards_roundtrip")
+        migrate.up(db)
+        self.assertEqual(migrate.down(db, to=4), [5])
+        self.assertEqual(q(db, "SELECT count(*) FROM pg_trigger WHERE tgname IN ('roof_edits_no_truncate','capture_sessions_protect_consent')"), "0")
+        self.assertIn("BEFORE INSERT ON", q(db, "SELECT pg_get_triggerdef(oid) FROM pg_trigger WHERE tgname='photos_require_consent'"))
+        self.assertEqual(migrate.up(db), [5])
+        self.assertEqual(q(db, "SELECT count(*) FROM pg_trigger WHERE tgname IN ('roof_edits_no_truncate','capture_sessions_protect_consent')"), "2")
+        self.assertIn("INSERT OR UPDATE OF session_id", q(db, "SELECT pg_get_triggerdef(oid) FROM pg_trigger WHERE tgname='photos_require_consent'"))
+
+
 class NoBlobs(unittest.TestCase):
     def test_no_bytea_or_large_object_columns_anywhere(self):
         self.assertEqual(q(DB, "SELECT count(*) FROM information_schema.columns WHERE table_schema='capture' "
