@@ -9,6 +9,7 @@ import {
   snapshotRecapture, uploadPhoto,
 } from './service';
 import { SHOTS } from './shots';
+import { buildGable, editGableVertices, gableExport, gableSketch, getGable } from './gable';
 
 /**
  * /api/capture/*  (MN-04). Mounted by server/index.ts ONLY when CAPTURE_UX_ENABLED is on; with the flag off none of this is loaded
@@ -113,6 +114,32 @@ export function createCaptureRouter(opts: RouterOptions = {}): Router {
 
   r.post('/sessions/:id/finish', express.json({ limit: '4kb' }), withDeps(async (d, actor, req, res) => {
     res.json(await finishSession(d, actor, req.params.id, { confirmProvisional: req.body?.confirmProvisional }));
+  }));
+
+  // MN-06 part 1: manual-assisted gable (engine and API only; the editor UI comes later).
+  r.post('/sessions/:id/gable', express.json({ limit: '512kb' }), withDeps(async (d, actor, req, res) => {
+    res.status(201).json(await buildGable(d, actor, req.params.id, req.body ?? {}));
+  }));
+
+  r.get('/sessions/:id/gable', withDeps(async (d, actor, req, res) => {
+    res.json(await getGable(d, actor, req.params.id));
+  }));
+
+  r.patch('/sessions/:id/gable/vertices', express.json({ limit: '16kb' }), withDeps(async (d, actor, req, res) => {
+    res.json(await editGableVertices(d, actor, req.params.id, req.body ?? {}));
+  }));
+
+  r.get('/sessions/:id/gable/export', withDeps(async (d, actor, req, res) => {
+    const out = await gableExport(d, actor, req.params.id);
+    res.setHeader('Content-Disposition', `attachment; filename="gable-${out.session.id}.json"`);
+    res.json(out);
+  }));
+
+  r.get('/sessions/:id/gable/sketch.svg', withDeps(async (d, actor, req, res) => {
+    const svg = await gableSketch(d, actor, req.params.id);
+    res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'");
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.type('image/svg+xml').send(svg);
   }));
 
   // Typed errors become small JSON bodies the client maps to the spec's copy. No paths, no SQL, no stack.

@@ -1,6 +1,6 @@
 # geometry: MeasureNow MN-02 deterministic roof geometry library
 
-Pure Python (standard library only, no network, no I/O). Separate from the Node app: nothing in `server/`, `src/`, `package.json`, pricing, lead or JobNimbus code uses or imports it.
+Pure Python (standard library only, no network, no I/O). Separate from the Node app: only the MN-06 gable worker (`server/capture/gable_worker.py`, behind `CAPTURE_UX_ENABLED`) imports it; nothing in `src/`, `package.json`, pricing, lead or JobNimbus code uses it.
 
 ## Model
 - `RoofGraph`: 3D vertices (feet, +z up), edges classed `eave | rake | ridge | hip | valley | flashing`, planar facets (ordered vertex loops).

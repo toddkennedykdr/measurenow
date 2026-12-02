@@ -58,6 +58,7 @@ shot numbering, FK RESTRICT/CASCADE behavior, same-session photo tags, unique li
 | 0005 | consent_update_and_truncate_guards | closes Tester LOW-A/B/C: consent trigger also covers UPDATE (photo moves; clearing or changing consent while photos exist), and a `BEFORE TRUNCATE` guard on `roof_edits` |
 | 0006 | photo_qc_overrides | MN-04: `photo_qc_overrides`, the record of "Use this photo anyway" (who, when, which checks had failed); `UNIQUE (photo_id, id)` on `photo_quality_checks` |
 | 0007 | photo_qc_overrides_append_only | Tester LOW-1 at 3ff97c4: `photo_qc_overrides` refuses DELETE (row trigger) and TRUNCATE (statement trigger, also via CASCADE), and its foreign keys become ON DELETE RESTRICT, like `roof_edits` |
+| 0008 | roof_trace_sets | MN-06: the inspector's traces (plan units or photo pixels, tagged by edge class) behind each manual gable build, with status, missing inputs and the outcome; append-only (UPDATE, DELETE, TRUNCATE refused); a PROVISIONAL row never points at a graph version |
 
 ## ER summary
 ```

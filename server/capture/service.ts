@@ -7,21 +7,22 @@ import { QcJob, QcOut, QcRunner, QcUnavailable } from './qc';
 import { SHOTS, shotCode, shotLabel } from './shots';
 import { buildRecaptureList, ListedPhoto, RecaptureItem } from './recapture';
 import { PendingReference, validateReferences } from './refs';
+import type { GableRunner } from './gable-engine';
 
 export class CaptureError extends Error {
   constructor(public readonly status: number, public readonly code: string, public readonly detail?: Record<string, unknown>) { super(code); }
 }
 
-export interface Deps { cfg: CaptureConfig; pool: Pool; storage: CaptureStorage; qc: QcRunner }
+export interface Deps { cfg: CaptureConfig; pool: Pool; storage: CaptureStorage; qc: QcRunner; gable?: GableRunner }
 export interface Actor { id: number; admin: boolean }
 
-const actorRef = (a: Actor) => `user:${a.id}`;
+export const actorRef = (a: Actor) => `user:${a.id}`;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 export const isUuid = (s: unknown): s is string => typeof s === 'string' && UUID.test(s);
 
 /** One upload at a time per session, so "previous shot" lookups and attempt numbers cannot race. */
 const locks = new Map<string, Promise<unknown>>();
-async function withSessionLock<T>(id: string, fn: () => Promise<T>): Promise<T> {
+export async function withSessionLock<T>(id: string, fn: () => Promise<T>): Promise<T> {
   const prev = locks.get(id) ?? Promise.resolve();
   const run = prev.catch(() => undefined).then(fn);
   const tail = run.catch(() => undefined);
@@ -65,14 +66,14 @@ export async function createSession(d: Deps, actor: Actor, input: NewSessionInpu
   return { id: r.rows[0].id };
 }
 
-interface SessionRow {
+export interface SessionRow {
   id: string; status: string; consent_given: boolean; consent_at: Date | null; consent_source: string | null;
   consent_text_version: string | null; consent_withdrawn_at: Date | null; ground_safety_ack_at: Date | null;
   started_at: Date | null; submitted_at: Date | null; report_label: string | null; created_at: Date;
   capture_conditions: Record<string, any>; created_by_ref: string | null;
 }
 
-async function loadSession(q: Pick<Pool | PoolClient, 'query'>, id: string, actor: Actor, forUpdate = false): Promise<SessionRow> {
+export async function loadSession(q: Pick<Pool | PoolClient, 'query'>, id: string, actor: Actor, forUpdate = false): Promise<SessionRow> {
   if (!isUuid(id)) throw new CaptureError(404, 'session_not_found');
   const r = await q.query(`SELECT * FROM capture.capture_sessions WHERE id = $1${forUpdate ? ' FOR UPDATE' : ''}`, [id]);
   const row: SessionRow | undefined = r.rows[0];

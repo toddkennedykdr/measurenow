@@ -37,7 +37,7 @@ database only, with the existing guarded runner:
 
     python3 capture-schema/migrate.py up --host <socket dir> --port <port> --dbname <db> --user <user>
 
-The routes check that the schema is at version 7 or later (0006 adds the override table, 0007 makes it append-only) and answer `503` (`capture_schema_not_migrated`) if not.
+The routes check that the schema is at version 8 or later (0006 adds the override table, 0007 makes it append-only, 0008 adds the MN-06 trace sets) and answer `503` (`capture_schema_not_migrated`) if not.
 
 ## Node calls photo-qc through a child process
 
@@ -100,6 +100,20 @@ mis-linked folders, not against a hostile local root user.
 | `PUT /sessions/:id/references` | Measured lengths and pitch. Lengths are measured values only: the method must be `tape` or `laser`. |
 | `POST /sessions/:id/recapture` | Snapshot the recapture list (`recapture_requests`). |
 | `POST /sessions/:id/finish` | Submit. Needs 8 current standard shots; asks for confirmation if fails or references are missing. |
+| `POST /sessions/:id/gable` | MN-06: build a manual-assisted gable from traces (`{input:"plan", plan:{polylines}}` or `{input:"photo", traces:[{photoId, edgeClass, points}]}`). Attaches the session's pending references to graph edges, stores a trace set (0008) and, when nothing is missing, graph version N+1. `201` with the report. |
+| `GET /sessions/:id/gable` | The report, recalculated from the latest graph on every read: status, missing, blocking, warnings, per-facet area and pitch, LF by edge type, squares, per-edge lengths with their reference, vertex provenance, sketch JSON. |
+| `PATCH /sessions/:id/gable/vertices` | `{baseVersion, moves:{S1:[x,y,z]}, reason?, photoId?}`: new graph version plus one `roof_edits` row per moved vertex (`inspector_manual`, `user:<id>`). `409 graph_version_conflict` on a stale base. |
+| `GET /sessions/:id/gable/export` | JSON export (`measurenow.gable-export.v1`): report, references, traces, all graph versions and edits. No address. |
+| `GET /sessions/:id/gable/sketch.svg` | Dimensioned plan-view sketch. Self-contained SVG, served with `default-src 'none'`. |
+
+The gable routes are owner (or admin) only, refuse withdrawn sessions, and also work after submission (office tracing).
+
+## Node calls the gable engine through a child process (MN-06)
+
+`server/capture/gable-engine.ts` spawns `PHOTO_QC_PYTHON server/capture/gable_worker.py` (same minimal environment and
+timeout as photo-qc), which imports `gable-manual/` and `geometry/` (MN-02). Pure computation: no files, network or
+database in Python. Engine input errors become `400 <code>`; a broken worker becomes `503 gable_engine_unavailable`.
+See `gable-manual/README.md` for the model, the tolerances and what stays PROVISIONAL.
 
 ## Withdrawal
 
@@ -114,4 +128,7 @@ promise nothing keeps until a purge job exists. A test checks the string is neit
     node scripts/capture-client.test.mjs                                                                                    # screens, copy rules, bundle
     CAPTURE_SCHEMA_PG_BIN=... PHOTO_QC_VENV_PYTHON=... PLAYWRIGHT_CORE=<playwright-core dir> CAP_SCREENS=<dir> node scripts/capture-e2e.mjs   # browser, 390px
 
-All three use a throwaway local Postgres on a unix socket and synthetic photos only (`scripts/capture/make_fixtures.py`).
+    CAPTURE_SCHEMA_PG_BIN=... PHOTO_QC_VENV_PYTHON=... node scripts/gable-manual.test.mjs                                    # MN-06 API
+    python3 -m unittest discover -s gable-manual/tests -t gable-manual                                                      # MN-06 engine
+
+All API and browser tests use a throwaway local Postgres on a unix socket and synthetic photos only (`scripts/capture/make_fixtures.py`).

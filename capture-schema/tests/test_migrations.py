@@ -116,9 +116,9 @@ class MigrationRoundTrip(unittest.TestCase):
             for p in (up_p, down_p):
                 text = p.read_text().lower()
                 # strip SQL comments, then allow the word "truncate" only inside the
-                # "BEFORE TRUNCATE" guard triggers (0005, 0007); a TRUNCATE *command* is never allowed.
+                # "BEFORE TRUNCATE" guard triggers (0005, 0007, 0008); a TRUNCATE *command* is never allowed.
                 code = "\n".join(l.split("--")[0] for l in text.splitlines())
-                code_no_guard = re.sub(r"roof_edits_no_truncate|photo_qc_overrides_no_truncate|before\s+truncate\s+on\s+capture\.(roof_edits|photo_qc_overrides)", "", code)
+                code_no_guard = re.sub(r"roof_edits_no_truncate|photo_qc_overrides_no_truncate|roof_trace_sets_no_truncate|before\s+truncate\s+on\s+capture\.(roof_edits|photo_qc_overrides|roof_trace_sets)", "", code)
                 for bad in ("public.", "drop schema", "database_url", "copy ", "create extension"):
                     self.assertNotIn(bad, text, f"{p.name} contains {bad!r}")
                 self.assertNotIn("truncate", code_no_guard, f"{p.name} contains a TRUNCATE command")

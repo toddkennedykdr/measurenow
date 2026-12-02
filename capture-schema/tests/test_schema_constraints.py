@@ -578,10 +578,10 @@ class GuardsAreReversible(unittest.TestCase):
     def test_down_reopens_and_up_recloses(self):
         db = PG.create_db("guards_roundtrip")
         migrate.up(db)
-        self.assertEqual(migrate.down(db, to=4), [7, 6, 5])
+        self.assertEqual(migrate.down(db, to=4), [8, 7, 6, 5])
         self.assertEqual(q(db, "SELECT count(*) FROM pg_trigger WHERE tgname IN ('roof_edits_no_truncate','capture_sessions_protect_consent')"), "0")
         self.assertIn("BEFORE INSERT ON", q(db, "SELECT pg_get_triggerdef(oid) FROM pg_trigger WHERE tgname='photos_require_consent'"))
-        self.assertEqual(migrate.up(db), [5, 6, 7])
+        self.assertEqual(migrate.up(db), [5, 6, 7, 8])
         self.assertEqual(q(db, "SELECT count(*) FROM pg_trigger WHERE tgname IN ('roof_edits_no_truncate','capture_sessions_protect_consent')"), "2")
         self.assertIn("INSERT OR UPDATE OF session_id", q(db, "SELECT pg_get_triggerdef(oid) FROM pg_trigger WHERE tgname='photos_require_consent'"))
 
@@ -640,7 +640,7 @@ class PhotoQcOverrides(unittest.TestCase):
     def test_down_removes_it_and_up_restores_it(self):
         db = PG.create_db("override_roundtrip")
         migrate.up(db)
-        self.assertEqual(migrate.down(db, to=5), [7, 6])
+        self.assertEqual(migrate.down(db, to=5), [8, 7, 6])
         self.assertEqual(q(db, "SELECT count(*) FROM pg_tables WHERE tablename='photo_qc_overrides'"), "0")
         self.assertEqual(q(db, "SELECT count(*) FROM pg_constraint WHERE conname='quality_checks_photo_id_id'"), "0")
         self.assertEqual(migrate.up(db, to=6), [6])
@@ -707,13 +707,66 @@ class PhotoQcOverridesAppendOnly(unittest.TestCase):
         fk = "SELECT confdeltype FROM pg_constraint WHERE conname='photo_qc_overrides_photo_id_fkey'"
         self.assertEqual(q(db, guards), "2")
         self.assertEqual(q(db, fk), "r")
-        self.assertEqual(migrate.down(db, to=6), [7])
+        self.assertEqual(migrate.down(db, to=6), [8, 7])
         self.assertEqual(q(db, guards), "0")
         self.assertEqual(q(db, fk), "c")
         self.assertEqual(q(db, "SELECT count(*) FROM pg_proc WHERE proname='qc_overrides_append_only'"), "0")
-        self.assertEqual(migrate.up(db), [7])
+        self.assertEqual(migrate.up(db, to=7), [7])
         self.assertEqual(q(db, guards), "2")
         self.assertEqual(q(db, fk), "r")
+
+
+def trace_sql(sid, status="provisional", graph_version="NULL", missing="'{pitch_reference}'", kind="plan", actor=ACTOR):
+    return (f"INSERT INTO capture.roof_trace_sets (session_id, graph_version, input_kind, traces, status, missing, outcome, "
+            f"engine_version, created_by_ref) VALUES ('{sid}', {graph_version}, '{kind}', '{{\"polylines\": []}}', "
+            f"'{status}', {missing}, '{{}}', 'gable-manual-0.1', '{actor}') RETURNING id")
+
+
+class RoofTraceSets(unittest.TestCase):
+    """0008 (MN-06): the traces behind each manual gable build. Append-only; provisional never points at geometry."""
+
+    def setUp(self):
+        self.sid = session()
+
+    def graph(self, v=1):
+        ok, err = H.try_sql(DB, graph_sql(self.sid, v, '{"vertices":{},"edges":[],"facets":[]}'))
+        self.assertTrue(ok, err)
+
+    def test_provisional_and_complete_rows(self):
+        ok, err = H.try_sql(DB, trace_sql(self.sid))
+        self.assertTrue(ok, err)
+        self.graph(1)
+        ok, err = H.try_sql(DB, trace_sql(self.sid, status="complete", graph_version=1, missing="'{}'"))
+        self.assertTrue(ok, err)
+
+    def test_status_must_match_geometry_and_missing(self):
+        self.graph(1)
+        rejected(self, trace_sql(self.sid, status="complete"), "trace_set_status_matches")
+        rejected(self, trace_sql(self.sid, status="complete", graph_version=1), "trace_set_status_matches")
+        rejected(self, trace_sql(self.sid, status="provisional", graph_version=1), "trace_set_status_matches")
+        rejected(self, trace_sql(self.sid, status="verified"), "roof_trace_sets_status_check")
+        rejected(self, trace_sql(self.sid, status="complete", graph_version=9, missing="'{}'"), "trace_set_graph_version_fk")
+        rejected(self, trace_sql(self.sid, kind="sfm"), "roof_trace_sets_input_kind_check")
+        rejected(self, trace_sql(self.sid, actor="Jane Smith"), "roof_trace_sets_created_by_ref_check")
+
+    def test_append_only(self):
+        ok, err = H.try_sql(DB, trace_sql(self.sid))
+        self.assertTrue(ok, err)
+        rejected(self, f"UPDATE capture.roof_trace_sets SET status='complete' WHERE session_id='{self.sid}'", "append-only")
+        rejected(self, f"DELETE FROM capture.roof_trace_sets WHERE session_id='{self.sid}'", "append-only")
+        rejected(self, "TRUNCATE capture.roof_trace_sets", "append-only")
+        rejected(self, "TRUNCATE capture.capture_sessions CASCADE", "append-only")
+        rejected(self, f"DELETE FROM capture.capture_sessions WHERE id='{self.sid}'", "roof_trace_sets_session_id_fkey")
+        self.assertEqual(q(DB, f"SELECT count(*) FROM capture.roof_trace_sets WHERE session_id='{self.sid}'"), "1")
+
+    def test_down_and_up(self):
+        db = PG.create_db("trace_sets_roundtrip")
+        migrate.up(db)
+        self.assertEqual(migrate.down(db, to=7), [8])
+        self.assertEqual(q(db, "SELECT count(*) FROM pg_tables WHERE tablename='roof_trace_sets'"), "0")
+        self.assertEqual(q(db, "SELECT count(*) FROM pg_proc WHERE proname='roof_trace_sets_append_only'"), "0")
+        self.assertEqual(migrate.up(db), [8])
+        self.assertEqual(q(db, "SELECT count(*) FROM pg_trigger WHERE tgname IN ('roof_trace_sets_no_update_delete','roof_trace_sets_no_truncate')"), "2")
 
 
 class NoBlobs(unittest.TestCase):

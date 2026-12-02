@@ -36,7 +36,7 @@ export const PHOTO_QC_DIR = path.join(REPO_ROOT, 'photo-qc');
 const MAX_STDOUT = 4 * 1024 * 1024;
 
 /** Only what Python needs: no DATABASE_URL, no keys, no PG* variables. */
-function childEnv(): NodeJS.ProcessEnv {
+export function childEnv(): NodeJS.ProcessEnv {
   const keep = ['PATH', 'HOME', 'LANG', 'LC_ALL', 'TMPDIR', 'SYSTEMROOT'];
   const env: NodeJS.ProcessEnv = { PYTHONDONTWRITEBYTECODE: '1', PYTHONIOENCODING: 'utf-8', OMP_NUM_THREADS: '2' };
   for (const k of keep) if (process.env[k]) env[k] = process.env[k];
