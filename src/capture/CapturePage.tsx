@@ -13,6 +13,7 @@ import {
   Checking, CameraHelp, CoachPanel, ConfirmModal, ConsentScreen, DoneScreen, EDGE_LABELS, HeicScreen, IntroScreen, LengthCard, MessageScreen, OfflineStatus,
   PitchCard, PortraitPrompt, QcDidNotRun, RefDraft, ReferencesScreen, ResultSheet, ReviewScreen, StartScreen, UploadFailed, WithdrawnScreen,
 } from './screens';
+import GableEditor from './gable/GableEditor';
 import './capture.css';
 const UPLOAD_FAILED_BODY = 'Nothing was changed. Check your signal and try again.';
 
@@ -29,7 +30,16 @@ const MAX_FEET_INCHES = 12_000;
 const blankRef = (shotNo: number, edge: string): RefDraft => ({ feet: 0, inches: 0, method: null, shotNo, edgeTag: edge, skipped: false });
 const toInches = (d: RefDraft) => d.feet * 12 + d.inches;
 
+
+// MN-06: the inspector gable editor rides in this lazy capture chunk (never the main bundle), for /capture?session=<id>&view=gable.
 export default function CapturePage() {
+  const q = new URLSearchParams(window.location.search);
+  const gableSession = q.get('view') === 'gable' ? q.get('session') : null;
+  if (gableSession) return <GableEditor sessionId={gableSession} />;
+  return <CaptureFlow />;
+}
+
+function CaptureFlow() {
   const [config, setConfig] = useState<CaptureConfig | null>(null);
   const [step, setStep] = useState<Step>('loading');
   const [address, setAddress] = useState('');
