@@ -35,7 +35,7 @@ results[0].to_dict(); results[0].to_db_row()
 | Check | Rule | Severity |
 |---|---|---|
 | blur | Laplacian variance of the 1600 px analysis image (mean luma normalised to 128) >= `min_laplacian_var`, and a directional guard `2*min(var_xx, var_yy)` >= `min_directional_var` (catches motion blur, which the plain variance misses) | fail |
-| exposure | on a roof-region ROI (x 0.10-0.90, y 0.25-0.95 of the frame): clipped highlights (>=250) < 5%, mean luma >= 40, shadow pixels (<40) <= 40% | fail |
+| exposure | on a roof-region ROI (x 0.10-0.90, y 0.25-0.95 of the frame): clipped highlights (>=250) < 5%, mean luma >= 40, shadow pixels (<= 15, `shadow_level`) <= 40% | fail |
 | resolution | long edge >= 3000 px and EXIF DigitalZoomRatio <= 1.01 | fail |
 | lens | 35 mm-equivalent focal length within 22-30 mm (main lens); skipped when absent | fail |
 | exif | focal length and pixel dimensions present | warn |

@@ -181,7 +181,8 @@ class ImageIO(unittest.TestCase):
         import tempfile, os
         with tempfile.TemporaryDirectory() as d:
             path = os.path.join(d, "x.jpg")
-            open(path, "wb").write(S.to_jpeg(S.render_scene(5, 320, 240), S.ExifSpec(), 1))
+            with open(path, "wb") as fh:
+                fh.write(S.to_jpeg(S.render_scene(5, 320, 240), S.ExifSpec(), 1))
             self.assertEqual(self.load(path).width, 320)
 
     def test_garbage_truncated_and_oversized_are_rejected_cleanly(self):

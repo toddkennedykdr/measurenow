@@ -79,7 +79,8 @@ class Pipeline(unittest.TestCase):
 
     def test_thresholds_come_from_the_config_object(self):
         import json
-        raw = json.load(open(C.DEFAULT_PATH))
+        with open(C.DEFAULT_PATH, encoding="utf-8") as fh:
+            raw = json.load(fh)
         raw["resolution"]["min_long_edge_px"] = 1000
         raw["thresholds_version"] = "test-low-res-ok"
         qc = PhotoQC(C.validate(raw))
