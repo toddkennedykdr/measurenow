@@ -2,18 +2,19 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { NavBar } from '../components/NavBar';
 import {
-  ApiError, CaptureConfig, createSession, finish as finishApi, getConfig, getSession, NetworkError, PendingReference, RecaptureItem, rerunQc, saveReferences,
+  ApiError, CaptureConfig, createSession, finish as finishApi, getConfig, getSession, NetworkError, overridePhoto, PendingReference, RecaptureItem, rerunQc, saveReferences,
   SessionView, snapshotRecapture, UploadResult,
 } from './api';
-import { BTN, CONSENT_TEXT_VERSION, DUPLICATE_FILE, FINISH, OFFLINE, SHOTS } from './copy';
+import { BTN, CONSENT_TEXT_VERSION, DUPLICATE_FILE, FINISH, OFFLINE, QUEUE_FULL, SHOTS } from './copy';
 import { detectOs, isPortrait, jpegFacts, sniff } from './jpegInfo';
-import { QueueItem, Target, UploadQueue } from './queue';
+import { MAX_QUEUE_PHOTOS, QueueFullError, QueueItem, Target, UploadQueue } from './queue';
 import { stationStates } from './components/ProgressPath';
 import {
   Checking, CameraHelp, CoachPanel, ConfirmModal, ConsentScreen, DoneScreen, EDGE_LABELS, HeicScreen, IntroScreen, LengthCard, MessageScreen, OfflineStatus,
   PitchCard, PortraitPrompt, QcDidNotRun, RefDraft, ReferencesScreen, ResultSheet, ReviewScreen, StartScreen, UploadFailed, WithdrawnScreen,
 } from './screens';
 import './capture.css';
+const UPLOAD_FAILED_BODY = 'Nothing was changed. Check your signal and try again.';
 
 type Step = 'loading' | 'unavailable' | 'start' | 'consent' | 'intro' | 'shot' | 'refs' | 'review' | 'done' | 'withdrawn';
 type Phase =
@@ -188,7 +189,14 @@ export default function CapturePage() {
     if (kind !== 'jpeg') { setPhase({ k: 'result', kind: 'fail', reasons: ['unreadable_image'], photoId: null, clientOnly: true }); return; }
     if (isPortrait(jpegFacts(head)) === true) { setPhase({ k: 'result', kind: 'fail', reasons: ['portrait_orientation'], photoId: null, clientOnly: true }); return; }
     const t: Target = target.shotNo ? { shot: target.shotNo } : { kind: 'extra', ...(target.forShot ? { forShot: target.forShot } : {}), ...(target.replaces ? { replaces: target.replaces } : {}) };
-    const item = queueRef.current!.add(file, t);
+    let item: QueueItem;
+    try { item = queueRef.current!.add(file, t); } catch (e) {
+      if (e instanceof QueueFullError) {
+        setPhase({ k: 'message', title: QUEUE_FULL.title, body: e.reason === 'count' ? QUEUE_FULL.count(MAX_QUEUE_PHOTOS) : QUEUE_FULL.bytes });
+        return;
+      }
+      throw e;
+    }
     lastItem.current = item;
     if (!navigator.onLine) {
       setLive(OFFLINE.waiting(queueRef.current!.pending()));
@@ -219,6 +227,19 @@ export default function CapturePage() {
       if (p?.qc && (p.qc.overall !== 'pass' || p.landscape === false)) setPhase({ k: 'result', kind: p.qc.overall === 'warn' && p.landscape !== false ? 'warn' : 'fail', reasons: [...(p.landscape === false ? ['portrait_orientation'] : []), ...p.qc.reasons], photoId, clientOnly: false });
       else advance(s);
     } catch { setPhase({ k: 'qcNotRun', photoId }); }
+  }
+
+  // ---- "Use this photo anyway": recorded on the server (who, when, which checks failed), then the walk goes on. Q10 stays open.
+  async function useAnyway(photoId: string | null) {
+    if (!session || !photoId) return;
+    setBusy(true);
+    try {
+      const s = await overridePhoto(session.id, photoId);
+      setSession(s);
+      advance(s);
+    } catch {
+      setPhase({ k: 'message', title: 'We could not save that choice', body: UPLOAD_FAILED_BODY });
+    } finally { setBusy(false); }
   }
 
   // ---- references
@@ -304,12 +325,13 @@ export default function CapturePage() {
     else if (p.k === 'heic') body = <HeicScreen onRetake={() => { setPhase({ k: 'coach' }); setTimeout(() => cameraRef.current?.click(), 0); }} />;
     else if (p.k === 'uploadFailed') body = <UploadFailed onTryAgain={() => { queueRef.current?.retry(); setPhase({ k: 'checking' }); }} onLater={() => { void goReview(); }} />;
     else if (p.k === 'qcNotRun') body = <QcDidNotRun onTryAgain={() => tryCheckAgain(p.photoId)} onRetake={() => setPhase({ k: 'coach' })} />;
-    else if (p.k === 'message') body = <MessageScreen testid="screen-message" title={p.title} body={p.body} action={BTN.retake} onAction={() => setPhase({ k: 'coach' })} />;
+    else if (p.k === 'message') body = <MessageScreen testid="screen-message" title={p.title} body={p.body} action={p.title === QUEUE_FULL.title ? BTN.ok : BTN.retake} onAction={() => setPhase({ k: 'coach' })} />;
     else if (p.k === 'result') {
       body = (
         <ResultSheet kind={p.kind} shotNo={shotNo} label={label} reasons={p.reasons} previewUrl={p.photoId ? thumbs[p.photoId] ?? null : lastItem.current?.previewUrl ?? null}
-          canUseAnyway={!p.clientOnly} onRetake={() => setPhase({ k: 'coach' })}
-          onContinue={() => { if (session) advance(session); }} />
+          canUseAnyway={!p.clientOnly && !!p.photoId} onRetake={() => setPhase({ k: 'coach' })} busy={busy}
+          onContinue={() => { if (session) advance(session); }}
+          onUseAnyway={() => { void useAnyway(p.photoId); }} />
       );
     } else {
       body = (

@@ -14,8 +14,10 @@ export interface QcView { overall: 'pass' | 'warn' | 'fail'; reasons: string[]; 
 export interface PhotoView {
   id: string; kind: string; shotNo: number | null; attempt: number; isCurrent: boolean; byteSize: number;
   width: number | null; height: number | null; landscape: boolean | null; forShot: number | null; qc: QcView | null;
+  /** The person on site chose "Use this photo anyway" for the latest check. */
+  override: { at: string; failedReasons: string[] } | null;
 }
-export interface RecaptureItem { photoId: string; shotNo: number | null; label: string; severity: 'fail' | 'warn'; reasons: string[]; offerInBetween: boolean }
+export interface RecaptureItem { photoId: string; shotNo: number | null; label: string; severity: 'fail' | 'warn'; reasons: string[]; offerInBetween: boolean; userOverridden: boolean }
 export interface PendingReference { role: string; shotNo: number | null; edgeTag: string | null; note: string | null; method: string; value: number; unit: string }
 export interface SessionView {
   id: string; status: string; consent: { given: boolean }; groundAckAt: string | null; reportLabel: string | null;
@@ -56,6 +58,7 @@ export const uploadOriginal = (sessionId: string, file: Blob, q: { shot?: number
   return call<UploadResult>('PUT', `/sessions/${sessionId}/photos?${p}`, { body: file, headers: { 'Content-Type': 'image/jpeg', ...(sha256 ? { 'X-Capture-Sha256': sha256 } : {}) } });
 };
 export const rerunQc = (sessionId: string, photoId: string) => call<SessionView>('POST', `/sessions/${sessionId}/photos/${photoId}/qc`);
+export const overridePhoto = (sessionId: string, photoId: string) => call<SessionView>('POST', `/sessions/${sessionId}/photos/${photoId}/override`);
 export const saveReferences = (sessionId: string, items: unknown[]) => call<SessionView>('PUT', `/sessions/${sessionId}/references`, { json: { items } });
 export const snapshotRecapture = (sessionId: string) => call<SessionView>('POST', `/sessions/${sessionId}/recapture`);
 export const finish = (sessionId: string, confirmProvisional: boolean) =>

@@ -91,7 +91,7 @@ try {
   const { assertLocalDatabaseUrl } = require(path.join(root, 'dist-server/capture/db.js'));
   const { validateReferences } = require(path.join(root, 'dist-server/capture/refs.js'));
   const { buildRecaptureList } = require(path.join(root, 'dist-server/capture/recapture.js'));
-  const { LocalFsStorage, originalKey } = require(path.join(root, 'dist-server/capture/storage.js'));
+  const { LocalFsStorage, originalKey, StorageRefused } = require(path.join(root, 'dist-server/capture/storage.js'));
   const { propertyKey } = require(path.join(root, 'dist-server/capture/service.js'));
   const { SHOTS } = require(path.join(root, 'dist-server/capture/shots.js'));
   const { captureEnabled } = require(path.join(root, 'dist-server/capture/flag.js'));
@@ -109,6 +109,60 @@ try {
   check('storage round-trips bytes and rejects traversal keys', (await st.get(goodKey)).toString() === 'abc'
     && await st.get('captures/dev/2026/../../../etc/passwd').then(() => false, () => true)
     && await st.put('../escape.jpg', Buffer.from('x')).then(() => false, () => true));
+  // ---- LocalFsStorage never follows a symlink planted under its root (Tester LOW-3)
+  {
+    const U = (n) => `${n}${'0'.repeat(8)}-0000-0000-0000-000000000000`.slice(0, 36);
+    const outside = path.join(work, 'sym-outside'); fs.mkdirSync(outside, { recursive: true });
+    const secret = path.join(outside, 'secret.jpg'); fs.writeFileSync(secret, 'SECRET-ORIGINAL');
+    const refusedWith = async (fn, reason) => fn().then(() => false, (e) => e instanceof StorageRefused && e.reason === reason);
+    const listing = () => fs.readdirSync(outside).sort().join(',');
+    const mkRoot = (n) => { const r = path.join(work, n); fs.mkdirSync(r, { recursive: true }); return r; };
+    const pid = '22222222-2222-2222-2222-222222222222';
+
+    // A: the session directory is a link to a folder outside the root
+    const rootA = mkRoot('sym-root-a'); const sidA = '11111111-1111-1111-1111-11111111aaaa';
+    fs.mkdirSync(path.join(rootA, 'captures/test/2026'), { recursive: true }); fs.symlinkSync(outside, path.join(rootA, 'captures/test/2026', sidA));
+    const sA = new LocalFsStorage(rootA); const kA = originalKey('test', 2026, sidA, pid);
+    check('symlinked session dir: put is refused and nothing is written outside the root', await refusedWith(() => sA.put(kA, Buffer.from('x')), 'symlink') && listing() === 'secret.jpg');
+    fs.mkdirSync(path.join(outside, 'orig'), { recursive: true }); fs.writeFileSync(path.join(outside, 'orig', `${pid}.jpg`), 'OUTSIDE-FILE');
+    check('symlinked session dir: get, exists, delete and withLocalFile are refused; the outside file is untouched',
+      await refusedWith(() => sA.get(kA), 'symlink') && await refusedWith(() => sA.exists(kA), 'symlink') && await refusedWith(() => sA.delete(kA), 'symlink')
+      && await refusedWith(() => sA.withLocalFile(kA, async () => 1), 'symlink') && fs.readFileSync(path.join(outside, 'orig', `${pid}.jpg`), 'utf8') === 'OUTSIDE-FILE');
+    fs.rmSync(path.join(outside, 'orig'), { recursive: true });
+
+    // B: a directory higher up (the year) is a link
+    const rootB = mkRoot('sym-root-b'); fs.mkdirSync(path.join(rootB, 'captures/test'), { recursive: true }); fs.symlinkSync(outside, path.join(rootB, 'captures/test/2026'));
+    check('symlinked year dir: put is refused, outside folder unchanged', await refusedWith(() => new LocalFsStorage(rootB).put(originalKey('test', 2026, '11111111-1111-1111-1111-11111111bbbb', pid), Buffer.from('x')), 'symlink') && listing() === 'secret.jpg');
+
+    // C: the top-level directory is a link
+    const rootC = mkRoot('sym-root-c'); fs.symlinkSync(outside, path.join(rootC, 'captures'));
+    check('symlinked top-level dir: put is refused', await refusedWith(() => new LocalFsStorage(rootC).put(originalKey('test', 2026, '11111111-1111-1111-1111-11111111cccc', pid), Buffer.from('x')), 'symlink') && listing() === 'secret.jpg');
+
+    // D: the file itself is a link (to a file outside, and to nothing at all)
+    const rootD = mkRoot('sym-root-d'); const sidD = '11111111-1111-1111-1111-11111111dddd';
+    const dirD = path.join(rootD, 'captures/test/2026', sidD, 'orig'); fs.mkdirSync(dirD, { recursive: true });
+    fs.symlinkSync(secret, path.join(dirD, `${pid}.jpg`));
+    const sD = new LocalFsStorage(rootD); const kD = originalKey('test', 2026, sidD, pid);
+    check('symlinked file: get refuses to read through it', await refusedWith(() => sD.get(kD), 'symlink') && await refusedWith(() => sD.withLocalFile(kD, async () => 1), 'symlink'));
+    check('symlinked file: put does not write through it, delete does not remove its target', await refusedWith(() => sD.put(kD, Buffer.from('OVERWRITE')), 'symlink')
+      && await refusedWith(() => sD.delete(kD), 'symlink') && fs.readFileSync(secret, 'utf8') === 'SECRET-ORIGINAL' && fs.lstatSync(path.join(dirD, `${pid}.jpg`)).isSymbolicLink());
+    const pid2 = '33333333-3333-3333-3333-333333333333';
+    fs.symlinkSync(path.join(outside, 'does-not-exist.jpg'), path.join(dirD, `${pid2}.jpg`));
+    check('dangling symlink at the file name: put is refused and creates nothing outside', await refusedWith(() => sD.put(originalKey('test', 2026, sidD, pid2), Buffer.from('x')), 'symlink') && listing() === 'secret.jpg');
+
+    // E: a regular tree still works, and the root itself may be a link chosen by the operator
+    const realRoot = mkRoot('sym-real-root'); const linkRoot = path.join(work, 'sym-link-root'); fs.symlinkSync(realRoot, linkRoot);
+    const sE = new LocalFsStorage(linkRoot); const kE = originalKey('test', 2026, '11111111-1111-1111-1111-11111111eeee', pid);
+    await sE.put(kE, Buffer.from('plain'));
+    check('a plain tree works, also when the configured root is itself a symlink', (await sE.get(kE)).toString() === 'plain' && await sE.exists(kE)
+      && fs.readdirSync(path.join(realRoot, 'captures/test/2026/11111111-1111-1111-1111-11111111eeee/orig')).join() === `${pid}.jpg`);
+    await sE.delete(kE);
+    check('delete removes a plain file, and exists is false afterwards', !(await sE.exists(kE)));
+    check('put leaves no .part file behind', (() => { const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap(e => e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]); return walk(realRoot).every(f => !f.endsWith('.part')); })());
+    check('files are created with owner-only permissions (0600), directories 0700', await (async () => {
+      const k2 = originalKey('test', 2026, '11111111-1111-1111-1111-11111111ffff', pid); await sE.put(k2, Buffer.from('m'));
+      const f = path.join(realRoot, k2); return (fs.statSync(f).mode & 0o077) === 0 && (fs.statSync(path.dirname(f)).mode & 0o077) === 0; })());
+  }
   check('shot table matches the schema (8 shots, clockwise)', SHOTS.map(s => s.code).join(',') === 'front,front_right_corner,right,rear_right_corner,rear,rear_left_corner,left,front_left_corner');
   const bad = [[{ role: 'primary_scale', value: 0, method: 'tape', edgeTag: 'front_eave' }], [{ role: 'primary_scale', value: 12001, method: 'tape', edgeTag: 'front_eave' }],
     [{ role: 'pitch_inclinometer', value: 36.5, method: 'inclinometer' }], [{ role: 'pitch_inclinometer', value: 6.3, method: 'inclinometer' }],
@@ -139,6 +193,7 @@ try {
     ['PUT', '/api/capture/sessions/11111111-1111-1111-1111-111111111111/photos?shot=1', { body: photo('walk_1.jpg'), headers: { 'content-type': 'image/jpeg' } }],
     ['PUT', '/api/capture/sessions/11111111-1111-1111-1111-111111111111/references', { json: { items: [] } }], ['POST', '/api/capture/sessions/11111111-1111-1111-1111-111111111111/finish', { json: {} }],
     ['POST', '/api/capture/sessions/11111111-1111-1111-1111-111111111111/recapture'], ['POST', '/api/capture/sessions/11111111-1111-1111-1111-111111111111/photos/22222222-2222-2222-2222-222222222222/qc'],
+    ['POST', '/api/capture/sessions/11111111-1111-1111-1111-111111111111/photos/22222222-2222-2222-2222-222222222222/override'],
     ['GET', '/api/capture/sessions/11111111-1111-1111-1111-111111111111/photos/22222222-2222-2222-2222-222222222222/file']];
   for (const [m, p, o] of probes) {
     const anon = await client(off.base).call(m, p, o);
@@ -279,6 +334,27 @@ try {
   check('the consolidated list is snapshotted into recapture_requests (one open row)', snap.status === 200 && parseInt(items, 10) === snap.data.recapture.length && snap.data.recapture.length > 0, items);
   const blur7 = await put(sid2, 'blurry_2.jpg', 'shot=7');
   await put(sid2, 'walk_8.jpg', 'shot=8');
+  // "Use this photo anyway": recorded with who, when and which checks had failed (migration 0006); the failure is never hidden
+  console.log('\n# use anyway');
+  const blur7Id = blur7.data.photoId;
+  const ov = await c.call('POST', `/api/capture/sessions/${sid2}/photos/${blur7Id}/override`);
+  const ovRow = pg.psql('capture_dev', `SELECT overridden_by_ref || '|' || array_to_string(failed_reasons, ',') || '|' || (overridden_at > now() - interval '1 minute') || '|' || (quality_check_id = (SELECT id FROM capture.photo_quality_checks WHERE photo_id = '${blur7Id}' ORDER BY checked_at DESC LIMIT 1)) FROM capture.photo_qc_overrides WHERE photo_id = '${blur7Id}'`).trim();
+  check('use anyway on a failed photo: recorded with who (opaque user ref), when, and the failed check codes', ov.status === 200 && ovRow.startsWith(`user:${uid}|`) && ovRow.includes('blur') && ovRow.endsWith('|true|true'), `${ov.status} ${ovRow}`);
+  const ovItem = ov.data.recapture.find(i => i.photoId === blur7Id);
+  const ovPhoto = ov.data.shots[6].photo;
+  check('the overridden photo is marked userOverridden, but is still a fail on the recapture list (Q10 stays open)', ovItem && ovItem.userOverridden === true && ovItem.severity === 'fail' && ovItem.reasons.includes('blur')
+    && ovPhoto.override && ovPhoto.override.failedReasons.includes('blur') && ovPhoto.qc.overall === 'fail', JSON.stringify(ovItem));
+  check('other photos are not marked overridden', ov.data.recapture.filter(i => i.photoId !== blur7Id).every(i => i.userOverridden === false));
+  const ov2 = await c.call('POST', `/api/capture/sessions/${sid2}/photos/${blur7Id}/override`);
+  check('choosing it twice keeps one record', ov2.status === 200 && count('capture_dev', `SELECT count(*) FROM capture.photo_qc_overrides WHERE photo_id = '${blur7Id}'`) === 1);
+  const ovPass = await c.call('POST', `/api/capture/sessions/${sid2}/photos/${ov.data.shots[0].photo.id}/override`);
+  check('a photo that did not fail cannot be "overridden" (409 nothing_to_override), nothing stored', ovPass.status === 409 && ovPass.data.error === 'nothing_to_override'
+    && count('capture_dev', `SELECT count(*) FROM capture.photo_qc_overrides WHERE photo_id = '${ov.data.shots[0].photo.id}'`) === 0);
+  check('an unknown photo id is 404', (await c.call('POST', `/api/capture/sessions/${sid2}/photos/33333333-3333-3333-3333-333333333333/override`)).status === 404
+    && (await c.call('POST', `/api/capture/sessions/${sid2}/photos/not-a-uuid/override`)).status === 404);
+  const refetched = (await c.call('GET', `/api/capture/sessions/${sid2}`)).data;
+  check('the override survives a reload of the session', refetched.recapture.find(i => i.photoId === blur7Id)?.userOverridden === true);
+
   const fin2 = await c.call('POST', `/api/capture/sessions/${sid2}/finish`, { json: {} });
   check('finish with a fail left and no references -> 409 confirm_required listing both reasons', fin2.status === 409 && fin2.data.error === 'confirm_required'
     && fin2.data.reasons.includes('remaining_fails') && fin2.data.reasons.includes('missing_primary'), fin2.text.slice(0, 120));
@@ -300,6 +376,7 @@ try {
   check('another staff member cannot open or upload to this session (404)', (await other.call('GET', `/api/capture/sessions/${sid}`)).status === 404
     && (await other.call('PUT', `/api/capture/sessions/${sid2}/photos?shot=1`, { body: photo('walk_1.jpg'), headers: { 'content-type': 'image/jpeg' } })).status === 404);
 
+  check('another staff member cannot override a photo in this session (404), nothing stored', (await other.call('POST', `/api/capture/sessions/${sid2}/photos/${blur7Id}/override`)).status === 404);
   const fileRes = await fetch(on.base + `/api/capture/sessions/${sid}/photos/${r1.data.photoId}/file`, { headers: { 'x-forwarded-for': '198.51.100.251', cookie: (await (async () => { const r = await fetch(on.base + '/api/auth/login', { method: 'POST', headers: { 'content-type': 'application/json', 'x-forwarded-for': '198.51.100.252' }, body: JSON.stringify({ username: 'inspector1', password: 'fake-test-pass-1234' }) }); return r.headers.get('set-cookie').split(';')[0]; })()) } });
   const fileBytes = Buffer.from(await fileRes.arrayBuffer());
   check('staff can read back the original (same bytes), not cacheable', fileRes.status === 200 && sha(fileBytes) === sha(firstBytes) && /no-store/.test(fileRes.headers.get('cache-control') || ''));

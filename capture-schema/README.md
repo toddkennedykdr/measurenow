@@ -56,6 +56,7 @@ shot numbering, FK RESTRICT/CASCADE behavior, same-session photo tags, unique li
 | 0003 | roof_graphs_references | `roof_graph_versions` (MN-02 graph JSON), `reference_measurements` |
 | 0004 | manual_edit_provenance | `roof_edits` (append-only) |
 | 0005 | consent_update_and_truncate_guards | closes Tester LOW-A/B/C: consent trigger also covers UPDATE (photo moves; clearing or changing consent while photos exist), and a `BEFORE TRUNCATE` guard on `roof_edits` |
+| 0006 | photo_qc_overrides | MN-04: `photo_qc_overrides`, the record of "Use this photo anyway" (who, when, which checks had failed); `UNIQUE (photo_id, id)` on `photo_quality_checks` |
 
 ## ER summary
 ```
@@ -89,6 +90,12 @@ Also: `capture_mode`, `capture_device_model`, capped `capture_conditions` JSON, 
 - `photo_quality_checks`: one row per run with the doc 04 table's fields (blur variance, clipped highlight %, long edge, focal length OK, EXIF OK, roof edge sides, sky above ridge, overlap matches), each pass flag (NULL = not evaluated),
   `thresholds_version` (thresholds are pilot-tuned config, MN-05), `overall_status`, `fail_reasons`.
 - `recapture_requests`: the single consolidated recapture list.
+
+### Photo overrides (0006)
+`photo_qc_overrides` records that the person on site chose to keep a photo that failed an automatic check: `photo_id`, the `quality_check_id` they were looking at
+(same photo, enforced by a composite FK; NULL only for a failure that is not a photo-qc row, such as portrait orientation), `failed_reasons` (the photo-qc codes at that moment, 1 to 20),
+`overridden_by_ref` (opaque `user:42`, pattern-checked so names cannot be stored) and `overridden_at`. One override per photo and check; rows cannot be updated.
+It does not change the quality-check row, and it does not decide whether an overridden photo may support a final report (MN-04 Q10 is open).
 
 ### Object storage key layout (design)
 One private S3-compatible bucket per environment (name stored per photo, e.g. `measurenow-captures`; needs Todd's approval as a new paid resource, see doc 02).

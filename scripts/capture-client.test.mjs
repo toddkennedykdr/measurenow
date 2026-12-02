@@ -23,6 +23,9 @@ esbuild.buildSync({ entryPoints: [path.join(root, 'src/capture/screens.tsx')], b
   external: ['react', 'react/jsx-runtime', 'react-dom'], logLevel: 'error' });
 const S = require(out);
 const copy = (() => { const o2 = out.replace('screens.cjs', 'copy.cjs'); esbuild.buildSync({ entryPoints: [path.join(root, 'src/capture/copy.ts')], bundle: true, platform: 'node', format: 'cjs', outfile: o2, logLevel: 'error' }); return require(o2); })();
+const bundle = (entry, name) => { const o2 = path.join(outDir, name); esbuild.buildSync({ entryPoints: [path.join(root, entry)], bundle: true, platform: 'node', format: 'cjs', outfile: o2, jsx: 'automatic', external: ['react', 'react/jsx-runtime', 'react-dom'], logLevel: 'error' }); return require(o2); };
+const PP = bundle('src/capture/components/ProgressPath.tsx', 'progress.cjs');
+const QM = bundle('src/capture/queue.ts', 'queue.cjs');
 const h = (el) => renderToStaticMarkup(el);
 const noop = () => {};
 const text = (html) => html.replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/&#x27;/g, "'").replace(/\s+/g, ' ');
@@ -112,6 +115,69 @@ if (fs.existsSync(dist)) {
   const main = js.find(([f]) => f.startsWith('index-'));
   check('the main bundle has none of the capture screens (the flow is a lazy chunk)', main && !main[1].includes('Photo measurement') && !main[1].includes('K&D Roofing photo guide') && js.some(([f]) => f.startsWith('CapturePage-')));
 } else check('dist exists (run npm run build first)', false);
+
+console.log('\n# DRAFT marker: no names');
+check('the DRAFT note says "until approved" and names nobody', /until approved\.$/.test(copy.DRAFT_NOTE) && copy.DRAFT_MARKER === 'DRAFT, not approved');
+const NAMES = /\b(Todd|Kennedy|Michael|Tester|Designer|Coder|Scranton|Tech|Mini|QC)\b/;
+check('no staff names in any exported capture string', !NAMES.test(copySource), (copySource.match(NAMES) || [''])[0]);
+check('no staff names in any rendered screen or state', !NAMES.test(allText), (allText.match(NAMES) || [''])[0]);
+check('the rendered consent screen shows the marker and the note, with no names', text(all.consent).includes('DRAFT, not approved') && text(all.consent).includes(copy.DRAFT_NOTE));
+if (fs.existsSync(path.join(root, 'dist/assets'))) {
+  const chunk = fs.readdirSync(path.join(root, 'dist/assets')).filter(f => /^CapturePage-.*\.js$/.test(f)).map(f => fs.readFileSync(path.join(root, 'dist/assets', f), 'utf8')).join('\n');
+  check('no staff names in the built capture chunk', chunk.length > 1000 && !NAMES.test(chunk.replace(/[A-Za-z]*Tech[A-Za-z]+/g, '')), (chunk.match(/.{20}\b(Todd|Kennedy|Michael|Tester|Designer|Coder|Scranton)\b.{10}/) || [''])[0]);
+}
+
+console.log('\n# plan drawing: the viewer point of view (standing in the street, facing the front)');
+const stations = (cur) => [...h(el(PP.ProgressPath, { current: cur, states })).matchAll(/<circle cx="(\d+)" cy="(\d+)"/g)].map(m => [Number(m[1]), Number(m[2])]);
+const pos = stations(3);
+const HOUSE_X = 100;
+check('8 stations, 1 at the bottom centre (front, toward the street)', pos.length === 8 && pos[0][0] === HOUSE_X && pos[0][1] === Math.max(...pos.map(p => p[1])));
+check('the right-hand shots (2 front-right corner, 3 right side, 4 rear-right corner) are on the VIEWER\'s right', [1, 2, 3].every(i => pos[i][0] > HOUSE_X));
+check('the left-hand shots (6 rear-left corner, 7 left side, 8 front-left corner) are on the viewer\'s left', [5, 6, 7].every(i => pos[i][0] < HOUSE_X));
+check('shot 5 (rear) is straight across the house from shot 1', pos[4][0] === HOUSE_X && pos[4][1] === Math.min(...pos.map(p => p[1])));
+check('the right side (3) mirrors the left side (7) at the house\'s middle height', pos[2][1] === pos[6][1] && pos[2][0] - HOUSE_X === HOUSE_X - pos[6][0]);
+check('labels and the plan agree: shot 3 is "Right side", shot 7 is "Left side"', copy.SHOTS[2].label === 'Right side' && copy.SHOTS[6].label === 'Left side' && copy.SHOTS[1].label === 'Front-right corner' && copy.SHOTS[7].label === 'Front-left corner');
+check('the plan says whose left and right it is (screen text, intro and the drawing\'s description)', text(all.intro).includes(copy.PLAN_NOTE) && h(el(PP.ProgressPath, { current: 3, states })).includes(copy.PLAN_NOTE));
+
+console.log('\n# "Use this photo anyway"');
+const resultFail = h(el(S.ResultSheet, { kind: 'fail', shotNo: 3, label: 'Right side', reasons: ['blur'], previewUrl: null, canUseAnyway: true, onRetake: noop, onContinue: noop, onUseAnyway: noop }));
+const resultWarn = h(el(S.ResultSheet, { kind: 'warn', shotNo: 3, label: 'Right side', reasons: ['exif_missing'], previewUrl: null, canUseAnyway: true, onRetake: noop, onContinue: noop, onUseAnyway: noop }));
+check('a fail offers "Use this photo anyway"; a warning only offers Continue (nothing to override)', resultFail.includes('data-testid="use-anyway"') && !resultWarn.includes('use-anyway') && resultWarn.includes('continue-warn'));
+check('a client-only fail (nothing stored yet) cannot be overridden', !h(el(S.ResultSheet, { kind: 'fail', shotNo: 3, label: 'Right side', reasons: ['portrait_orientation'], previewUrl: null, canUseAnyway: false, onRetake: noop, onContinue: noop, onUseAnyway: noop })).includes('use-anyway'));
+const ovList = h(el(S.ReviewScreen, reviewProps(session([{ photoId: 'p3', shotNo: 3, label: 'Right side', severity: 'fail', reasons: ['blur'], offerInBetween: false, userOverridden: true },
+  { photoId: 'p5', shotNo: 5, label: 'Rear', severity: 'fail', reasons: ['blur'], offerInBetween: false, userOverridden: false }], false))));
+check('an overridden photo says so, stays on the list, and others do not say it', (ovList.match(/data-testid="overridden-note"/g) || []).length === 1 && ovList.includes('data-shot="3"') && text(ovList).includes(copy.OVERRIDDEN_NOTE));
+
+console.log('\n# offline queue cap: 24 photos or 250 MiB, whichever comes first');
+check('limits are 24 photos and 250 MiB', QM.MAX_QUEUE_PHOTOS === 24 && QM.MAX_QUEUE_BYTES === 250 * 1024 * 1024);
+const MB = 1024 * 1024;
+check('queueFullReason: room for the 24th photo, none for the 25th', QM.queueFullReason(Array(23).fill(MB), MB) === null && QM.queueFullReason(Array(24).fill(MB), MB) === 'count');
+check('queueFullReason: bytes limit hits first with big photos (10 x 25 MiB fits, 11th does not)', QM.queueFullReason(Array(9).fill(25 * MB), 25 * MB) === null && QM.queueFullReason(Array(10).fill(25 * MB), 25 * MB) === 'bytes');
+check('queueFullReason: exactly 250 MiB fits, one byte more does not', QM.queueFullReason([100 * MB, 100 * MB], 50 * MB) === null && QM.queueFullReason([100 * MB, 100 * MB], 50 * MB + 1) === 'bytes');
+{
+  const origCreate = URL.createObjectURL, origRevoke = URL.revokeObjectURL;
+  URL.createObjectURL = () => 'blob:test'; URL.revokeObjectURL = () => undefined;
+  const noEvents = { onResult: noop, onRefused: noop, onChange: noop };
+  const fake = (size) => ({ size });
+  const q1 = new QM.UploadQueue('s', noEvents); q1.online = false;
+  let thrown = null, added = 0;
+  try { for (let i = 0; i < 30; i++) { q1.add(fake(MB), { shot: 1 }); added++; } } catch (e) { thrown = e; }
+  check('the real queue takes 24 photos, then refuses the 25th with QueueFullError(count); the 24 stay queued', added === 24 && thrown instanceof QM.QueueFullError && thrown.reason === 'count' && q1.pending() === 24);
+  q1.dispose();
+  const q2 = new QM.UploadQueue('s', noEvents); q2.online = false;
+  let t2 = null, n2 = 0;
+  try { for (let i = 0; i < 24; i++) { q2.add(fake(60 * MB), { shot: 1 }); n2++; } } catch (e) { t2 = e; }
+  check('with 60 MiB photos the queue stops at 4 (240 MiB) and refuses the 5th with QueueFullError(bytes)', n2 === 4 && t2 instanceof QM.QueueFullError && t2.reason === 'bytes' && q2.pending() === 4);
+  q2.dispose();
+  URL.createObjectURL = origCreate; URL.revokeObjectURL = origRevoke;
+}
+const qfScreen = text(h(el(S.MessageScreen, { testid: 'screen-message', title: copy.QUEUE_FULL.title, body: copy.QUEUE_FULL.count(24), action: copy.BTN.ok, onAction: noop })));
+check('the queue-full message is clear, says nothing was lost, and has an OK button', qfScreen.includes('24 photos') && qfScreen.includes('Nothing was lost') && qfScreen.includes('OK') && copy.QUEUE_FULL.bytes.includes('Nothing was lost'));
+
+console.log('\n# layout rules in the stylesheet');
+const css = fs.readFileSync(path.join(root, 'src/capture/capture.css'), 'utf8');
+check('the consent notice is not an inner scroll box', !/\.cap-consent\s*\{[^}]*overflow/.test(css) && !/\.cap-consent\s*\{[^}]*max-height/.test(css));
+check('no capture button bar floats over content (no sticky or fixed bar)', !/\.cap-bar\s*\{[^}]*position:\s*(sticky|fixed)/.test(css));
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

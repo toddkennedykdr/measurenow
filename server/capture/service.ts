@@ -97,17 +97,20 @@ interface PhotoRow {
   id: string; shot_kind: ListedPhoto['kind']; shot_no: number | null; attempt: number; is_current: boolean; storage_key: string;
   byte_size: string; width_px: number | null; height_px: number | null; lens_used: string; orientation_landscape: boolean | null;
   uploaded_at: Date; overall_status: 'pass' | 'warn' | 'fail' | null; fail_reasons: string[] | null; thresholds_version: string | null;
-  processing_ms: number | null; has_qc: boolean;
+  processing_ms: number | null; has_qc: boolean; qc_id: string | null;
+  override_at: Date | null; override_by: string | null; override_reasons: string[] | null;
 }
 
 async function loadPhotos(q: Pick<Pool | PoolClient, 'query'>, sessionId: string): Promise<PhotoRow[]> {
   const r = await q.query(
     `SELECT p.id, p.shot_kind, p.shot_no, p.attempt, p.is_current, p.storage_key, p.byte_size::text, p.width_px, p.height_px,
             p.lens_used, p.orientation_landscape, p.uploaded_at,
-            c.overall_status, c.fail_reasons, c.thresholds_version, c.processing_ms, (c.id IS NOT NULL) AS has_qc
+            c.overall_status, c.fail_reasons, c.thresholds_version, c.processing_ms, (c.id IS NOT NULL) AS has_qc, c.id AS qc_id,
+            o.overridden_at AS override_at, o.overridden_by_ref AS override_by, o.failed_reasons AS override_reasons
        FROM capture.photos p
        LEFT JOIN LATERAL (SELECT * FROM capture.photo_quality_checks q WHERE q.photo_id = p.id
                            ORDER BY q.checked_at DESC, q.id LIMIT 1) c ON true
+       LEFT JOIN capture.photo_qc_overrides o ON o.photo_id = p.id AND o.quality_check_id IS NOT DISTINCT FROM c.id
       WHERE p.session_id = $1
       ORDER BY p.shot_no NULLS LAST, p.attempt, p.uploaded_at, p.id`, [sessionId]);
   return r.rows;
@@ -118,6 +121,8 @@ export interface PhotoView {
   width: number | null; height: number | null; landscape: boolean | null; lensUsed: string; forShot: number | null;
   qc: { overall: 'pass' | 'warn' | 'fail'; reasons: string[]; thresholdsVersion: string; processingMs: number | null } | null;
   uploadedAt: string;
+  /** Set when the person on site chose "Use this photo anyway" for the latest check. The failure itself is never hidden. */
+  override: { at: string; failedReasons: string[] } | null;
 }
 
 function toView(p: PhotoRow, forShot: Record<string, number>): PhotoView {
@@ -126,6 +131,7 @@ function toView(p: PhotoRow, forShot: Record<string, number>): PhotoView {
     width: p.width_px, height: p.height_px, landscape: p.orientation_landscape, lensUsed: p.lens_used, forShot: forShot[p.id] ?? null,
     qc: p.has_qc ? { overall: p.overall_status!, reasons: p.fail_reasons ?? [], thresholdsVersion: p.thresholds_version!, processingMs: p.processing_ms } : null,
     uploadedAt: p.uploaded_at.toISOString(),
+    override: p.override_at ? { at: p.override_at.toISOString(), failedReasons: p.override_reasons ?? [] } : null,
   };
 }
 
@@ -147,7 +153,7 @@ export async function getSessionView(d: Deps, actor: Actor, id: string) {
   const extras = current.filter(v => v.kind === 'extra_ground');
   const recapture = buildRecaptureList(current.map(v => ({
     id: v.id, kind: v.kind as ListedPhoto['kind'], shotNo: v.shotNo, isCurrent: true, landscape: v.landscape,
-    qc: v.qc ? { overall: v.qc.overall, reasons: v.qc.reasons } : null, uploadedAt: v.uploadedAt,
+    qc: v.qc ? { overall: v.qc.overall, reasons: v.qc.reasons } : null, uploadedAt: v.uploadedAt, userOverridden: !!v.override,
   })));
   const standardCurrent = standard.filter(x => x.photo).length;
   return {
@@ -406,6 +412,29 @@ export async function rerunQc(d: Deps, actor: Actor, sessionId: string, photoId:
       }
       await insertQuality(c, photoId, mine);
     });
+    return getSessionView(d, actor, sessionId);
+  });
+}
+
+/** "Use this photo anyway": records who chose to keep a failed photo, when, and which checks had failed (migration 0006).
+ *  Allowed only for a current photo whose latest check is a fail, or that is portrait. It does not alter the check and
+ *  the photo stays on the recapture list. Whether an overridden photo may support a final report is an open question (Q10). */
+export async function overridePhoto(d: Deps, actor: Actor, sessionId: string, photoId: string) {
+  if (!isUuid(photoId)) throw new CaptureError(404, 'photo_not_found');
+  return withSessionLock(sessionId, async () => {
+    const s = await loadSession(d.pool, sessionId, actor);
+    assertCanAddPhotos(s);
+    const rows = await loadPhotos(d.pool, sessionId);
+    const p = rows.find(r => r.id === photoId);
+    if (!p || !p.is_current) throw new CaptureError(404, 'photo_not_found');
+    const reasons: string[] = [];
+    if (p.orientation_landscape === false) reasons.push('portrait_orientation');
+    if (p.has_qc && p.overall_status === 'fail') reasons.push(...(p.fail_reasons ?? []));
+    if (reasons.length === 0) throw new CaptureError(409, 'nothing_to_override');
+    await d.pool.query(
+      `INSERT INTO capture.photo_qc_overrides (photo_id, quality_check_id, failed_reasons, overridden_by_ref)
+       VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING`,
+      [photoId, p.qc_id, reasons.slice(0, 20), actorRef(actor)]);
     return getSessionView(d, actor, sessionId);
   });
 }

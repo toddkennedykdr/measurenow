@@ -37,7 +37,7 @@ database only, with the existing guarded runner:
 
     python3 capture-schema/migrate.py up --host <socket dir> --port <port> --dbname <db> --user <user>
 
-The routes check that the schema is at version 5 or later and answer `503` (`capture_schema_not_migrated`) if not.
+The routes check that the schema is at version 6 or later (0006 adds the override table) and answer `503` (`capture_schema_not_migrated`) if not.
 
 ## Node calls photo-qc through a child process
 
@@ -66,9 +66,16 @@ against the new photo, so replacing shot 3 re-checks shot 4. The overlap floor i
 
 ## Storage
 
-`storage.ts` defines a small `Storage` interface (`put`, `get`, `remove`) and one adapter, `LocalFsStorage`, which writes under
+`storage.ts` defines a small `CaptureStorage` interface (`put`, `get`, `delete`, `exists`, `withLocalFile`) and one adapter, `LocalFsStorage`, which writes under
 `CAPTURE_STORAGE_DIR` using the schema's key layout `captures/{dev|test|prod}/{yyyy}/{session}/orig/{photo}.jpg`. Keys are validated
-(no `..`, no absolute paths). No bucket, no cloud. A bucket adapter would implement the same three methods.
+(no `..`, no absolute paths). No bucket, no cloud. A bucket adapter would implement the same methods.
+
+**The adapter never follows a symlink under its root.** Every directory below the root and the file itself are `lstat`'ed (a link, or
+anything that is not a plain directory/file, is refused with `StorageRefused('symlink' | 'not_a_file')`), the real path of the parent must stay
+inside the real root, new directories are created one level at a time (mode 0700), and files are written (0600, `O_EXCL`) and read with
+`O_NOFOLLOW`. The configured root itself may be a symlink (an operator's choice). Residual risk: a swap of a parent directory between the
+check and the open; `O_NOFOLLOW` narrows this for the file, not for the directories above it. The guard is against planted links and
+mis-linked folders, not against a hostile local root user.
 
 ## Uploads
 
@@ -88,6 +95,7 @@ against the new photo, so replacing shot 3 re-checks shot 4. The overlap floor i
 | `GET /sessions/:id` | Session view: shots, extras, recapture list, references, `canFinish`. |
 | `PUT /sessions/:id/photos` | Upload one original (see above). |
 | `POST /sessions/:id/photos/:photoId/qc` | Re-run the checks for one photo. |
+| `POST /sessions/:id/photos/:photoId/override` | "Use this photo anyway". Only for a current photo whose latest check failed (or that is portrait). Records who (opaque `user:<id>`), when and which failed codes in `capture.photo_qc_overrides` (migration 0006), once per check. The photo stays on the recapture list, marked `userOverridden`; whether it may support a final report is still open (MN-04 Q10). |
 | `GET /sessions/:id/photos/:photoId/file` | The stored original, for the review thumbnails. |
 | `PUT /sessions/:id/references` | Measured lengths and pitch. Lengths are measured values only: the method must be `tape` or `laser`. |
 | `POST /sessions/:id/recapture` | Snapshot the recapture list (`recapture_requests`). |

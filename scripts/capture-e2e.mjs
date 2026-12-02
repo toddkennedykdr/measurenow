@@ -85,7 +85,31 @@ try {
   await page.getByRole('button', { name: 'Continue' }).click();
   await page.getByTestId('screen-consent').waitFor();
   check('consent screen shows the DRAFT, not approved marker', (await page.getByTestId('draft-marker').innerText()).includes('DRAFT, not approved'));
-  await shot('01-consent-draft-390.png');
+  // MED-1: at 320, 360 and 390 the whole notice must scroll fully clear of the Start button (page coordinates, so scroll position does not matter)
+  const sizes = { 390: 844, 360: 740, 320: 568 };
+  const rectsConsent = () => page.evaluate(() => {
+    const y = window.scrollY, r = (el) => { const b = el.getBoundingClientRect(); return { top: b.top + y, bottom: b.bottom + y, left: b.left, right: b.right }; };
+    const paras = [...document.querySelectorAll('[data-testid="screen-consent"] .cap-consent p')];
+    const btn = document.querySelector('[data-testid="start-guide"]');
+    return { last: r(paras[paras.length - 1]), btn: r(btn), viewH: window.innerHeight, scrollH: document.documentElement.scrollHeight, maxScroll: document.documentElement.scrollHeight - window.innerHeight, sw: document.documentElement.scrollWidth, iw: window.innerWidth };
+  });
+  for (const [w, hgt] of Object.entries(sizes)) {
+    await page.setViewportSize({ width: Number(w), height: hgt });
+    await page.evaluate(() => window.scrollTo(0, 0));
+    const top = await rectsConsent();
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    await page.waitForTimeout(150);
+    const bottom = await page.evaluate(() => { const ps = [...document.querySelectorAll('[data-testid="screen-consent"] .cap-consent p')]; const last = ps[ps.length - 1].getBoundingClientRect(); const btn = document.querySelector('[data-testid="start-guide"]').getBoundingClientRect(); return { lastBottom: last.bottom, btnTop: btn.top, btnBottom: btn.bottom, viewH: window.innerHeight }; });
+    check(`consent at ${w}px: after scrolling to the end, the last notice line (bottom ${bottom.lastBottom.toFixed(1)}) is at or above the Start button (top ${bottom.btnTop.toFixed(1)})`, bottom.lastBottom <= bottom.btnTop, JSON.stringify(bottom));
+    check(`consent at ${w}px: the button is fully on screen when scrolled to the end, and the notice is not covered even before scrolling`, bottom.btnBottom <= bottom.viewH + 0.5 && top.last.bottom <= top.btn.top, JSON.stringify(top.last) + JSON.stringify(top.btn));
+    check(`consent at ${w}px: no sideways scroll`, top.sw <= top.iw);
+    await shot(`01-consent-bottom-v2-${w}.png`);
+    await page.evaluate(() => { const ps = document.querySelectorAll('[data-testid="screen-consent"] .cap-consent p'); ps[ps.length - 1].scrollIntoView({ block: 'center' }); });
+    await shot(`01-consent-lastline-v2-${w}.png`);
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await shot('01-consent-draft-v2-390.png');
   check('Start is disabled until consent and the safety acknowledgement are ticked', await page.getByTestId('start-guide').isDisabled());
   await page.getByTestId('consent-box').check();
   check('consent alone does not enable Start', await page.getByTestId('start-guide').isDisabled());
@@ -126,20 +150,25 @@ try {
   await send('walk_1.jpg');
   await page.getByText('Photo 2 of 8').first().waitFor({ timeout: 30000 });
   check('offline: the photo waits on the phone, the walk goes on, and the screen says so', /waiting to send|will send|no signal/i.test(await body()) && count('SELECT count(*) FROM capture.photos') === 0, (await body()).slice(0, 0));
-  await shot('02b-offline-waiting-390.png');
+  await shot('02b-offline-waiting-v2-390.png');
   await ctx.setOffline(false);
   const t0 = Date.now();
   while (count('SELECT count(*) FROM capture.photos') < 1 && Date.now() - t0 < 60000) await page.waitForTimeout(500);
   check('offline: when the signal returns the queued photo is sent and stored', count('SELECT count(*) FROM capture.photos WHERE shot_no = 1 AND is_current') === 1);
   await send('walk_2.jpg');
   await page.getByText('Photo 3 of 8').first().waitFor({ timeout: 30000 });
-  await shot('02-shot-guide-3-of-8-390.png');
+  await shot('02-shot-guide-3-of-8-v2-390.png');
+  check('shot 3 (Right side): the current marker is on the viewer\'s right of the house, shot 7 on the left', await page.evaluate(() => {
+    const cur = document.querySelector('.cap-station--current'); const all = [...document.querySelectorAll('svg.cap-progress__plan circle.cap-station')];
+    return all.length === 8 && Number(cur.getAttribute('cx')) > 100 && Number(all[6].getAttribute('cx')) < 100 && Number(all[0].getAttribute('cy')) > Number(all[4].getAttribute('cy'));
+  }));
+  check('the coach screen carries the left/right note for the plan', (await page.locator('svg.cap-progress__plan').getAttribute('aria-label')).includes('as you see them from the street'));
   check('mid-capture: the guide shows the photo number, the tip and the safety line', /Photo 3 of 8/.test(await body()) && (await page.getByTestId('shot-tip').innerText()).length > 20 && (await body()).includes('ground'));
   // a blurry photo for shot 3: the result sheet says what to do
   await send('blurry.jpg');
   await page.getByTestId('result-fail').waitFor({ timeout: 30000 });
   check('a blurry photo shows the retake sheet with a plain reason', /blur/i.test(await page.getByTestId('result-fail').innerText()) || (await page.locator('[data-reason]').count()) > 0);
-  await shot('03-retake-sheet-390.png');
+  await shot('03-retake-sheet-v2-390.png');
   await page.getByTestId('use-anyway').click();           // Tech Q10: "use anyway" exists on a fail; the shot is listed for retake at the end
   let sawOverlap = false;
   // walk_4 no longer overlaps the blurry stand-in for photo 3: the sheet says so, and we carry on ("use anyway"), as a tired inspector might
@@ -150,18 +179,37 @@ try {
     const first = await Promise.race([page.getByTestId('result-fail').waitFor({ timeout: 30000 }).then(() => 'fail'), page.getByText(`Photo ${n + 1} of 8`).first().waitFor({ timeout: 30000 }).then(() => 'next'), n === 8 ? page.getByTestId('screen-refs').waitFor({ timeout: 30000 }).then(() => 'next') : new Promise(() => {})]);
     if (first === 'fail') {
       if (/overlap/i.test(await body())) sawOverlap = true;
-      if (n === 4) await shot('03b-overlap-sheet-390.png');
+      if (n === 4) await shot('03b-overlap-sheet-v2-390.png');
       await page.getByTestId('use-anyway').click();
     }
   }
   check('the overlap failure (photo 4 against the blurry photo 3) is explained in plain words', sawOverlap);
   await page.getByTestId('screen-refs').waitFor({ timeout: 30000 });
-  await shot('04-measured-lengths-390.png');
+  await shot('04-measured-lengths-v2-390.png');
   await page.getByTestId('refs-continue').click();
   await page.getByTestId('screen-review').waitFor({ timeout: 30000 });
   const rows = await page.getByTestId('recapture-item').evaluateAll(els => els.map(e => e.getAttribute('data-shot') + ':' + e.getAttribute('data-severity')));
   check('the recapture list names the failing shot (3) for retake', rows.some(r => r === '3:fail'), rows.join(','));
-  await shot('05-recapture-list-390.png');
+  await shot('05-recapture-list-v2-390.png');
+  // LOW-2: the Finish button never overlaps a card, at any width, on first paint
+  for (const [w, hgt] of Object.entries(sizes)) {
+    await page.setViewportSize({ width: Number(w), height: hgt });
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.waitForTimeout(100);
+    const g = await page.evaluate(() => {
+      const y = window.scrollY, pr = (el) => { const b = el.getBoundingClientRect(); return { top: b.top + y, bottom: b.bottom + y }; };
+      const cards = [...document.querySelectorAll('[data-testid="recapture-item"]')].map(pr); const fin = pr(document.querySelector('[data-testid="finish"]'));
+      return { cards, fin, sw: document.documentElement.scrollWidth, iw: window.innerWidth };
+    });
+    check(`recapture at ${w}px: ${g.cards.length} cards, none overlaps Finish on first paint (last card bottom ${Math.max(...g.cards.map(c => c.bottom)).toFixed(0)} <= Finish top ${g.fin.top.toFixed(0)})`, g.cards.length >= 2 && g.cards.every(c => c.bottom <= g.fin.top) && g.sw <= g.iw, JSON.stringify(g));
+    if (w !== '390') await shot(`05-recapture-list-v2-${w}.png`);
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await shot('05-recapture-list-v2-390.png');
+  check('"Use anyway" photos are marked on the recapture list and recorded with who/when/which checks',
+    (await page.getByTestId('overridden-note').count()) === 2
+    && count('SELECT count(*) FROM capture.photo_qc_overrides WHERE overridden_by_ref ~ \'^user:[0-9]+$\' AND array_length(failed_reasons, 1) >= 1 AND overridden_at IS NOT NULL') === 2);
   check('the withdrawal text is not on the review screen', !/start deleting|Delete these photos|wants these photos deleted/i.test(await body()));
 
   // retake shot 3 from the list, back to review, finish
@@ -182,7 +230,7 @@ try {
   }
   await page.getByTestId('screen-done').waitFor({ timeout: 30000 });
   check('finish after 8 shots: the session is submitted', count("SELECT count(*) FROM capture.capture_sessions WHERE status = 'submitted'") === 1);
-  await shot('06-done-390.png');
+  await shot('06-done-v2-390.png');
   check('only the app origin was contacted (no outside request)', outside.length === 0, outside.join(' '));
   check('no uncaught page errors', consoleErrors.length === 0, consoleErrors.join(' | '));
   check('the browser sent original file bytes (the stored photo hashes match the fixtures)', (() => {

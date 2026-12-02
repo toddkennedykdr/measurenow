@@ -1,10 +1,11 @@
-import { SHOTS } from '../copy';
+import { PLAN_NOTE, SHOTS } from '../copy';
 import { ShotView } from '../api';
 
 export type StationState = 'done' | 'warn' | 'fail' | 'queued' | 'todo';
 
-/** Top-down plan of the walk. Front is at the bottom (toward the street); the 8 stations run clockwise from there. */
-const POS: [number, number][] = [[100, 118], [30, 118], [30, 66], [30, 14], [100, 14], [170, 14], [170, 66], [170, 118]];
+/** Top-down plan, drawn from the VIEWER's point of view: you stand in the street facing the front of the house, so the front is at the
+ *  bottom and the house's right side is on YOUR right. Station order is the protocol's walk (front, front-right corner, right side, ...). */
+export const POS: [number, number][] = [[100, 118], [170, 118], [170, 66], [170, 14], [100, 14], [30, 14], [30, 66], [30, 118]];
 
 const SYMBOL: Record<StationState, string> = { done: '✓', warn: '!', fail: '!', queued: '…', todo: '' };
 const WORD: Record<StationState, string> = { done: 'Done', warn: 'Check this', fail: 'Retake', queued: 'Waiting to send', todo: '' };
@@ -15,8 +16,8 @@ export function ProgressPath({ current, states }: { current: number; states: Sta
   return (
     <div className="cap-progress">
       <p className="cap-progress__text" aria-live="polite"><strong>Photo {current} of 8 · {SHOTS[current - 1].label}</strong></p>
-      <p className="cap-sr">{label}</p>
-      <svg viewBox="0 0 200 154" className="cap-progress__plan" role="img" aria-label={label} focusable="false">
+      <p className="cap-sr">{label} {PLAN_NOTE}</p>
+      <svg viewBox="0 0 200 154" className="cap-progress__plan" role="img" aria-label={`${label} ${PLAN_NOTE}`} focusable="false">
         <rect x="62" y="40" width="76" height="52" rx="4" fill="#e8effc" stroke="#0a1628" strokeWidth="2" />
         <text x="100" y="70" textAnchor="middle" className="cap-progress__house">House</text>
         <text x="100" y="152" textAnchor="middle" className="cap-progress__street">street</text>

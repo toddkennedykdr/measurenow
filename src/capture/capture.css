@@ -1,5 +1,5 @@
 /* MN-04 capture flow. Everything is scoped to .cap-* so nothing here touches the rest of the app. 16px minimum text, 48px touch targets. */
-.cap-page { max-width: 560px; margin: 0 auto; padding: 12px 16px 120px; color: var(--text); font-size: 16px; line-height: 1.45; }
+.cap-page { max-width: 560px; margin: 0 auto; padding: 12px 16px 48px; color: var(--text); font-size: 16px; line-height: 1.45; }
 .cap-screen { display: flex; flex-direction: column; gap: 12px; }
 .cap-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .cap-file { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
@@ -22,11 +22,12 @@
 .cap-label { display: flex; flex-direction: column; gap: 6px; font-weight: 700; }
 .cap-input { font-size: 16px; min-height: 48px; padding: 8px 12px; border: 2px solid var(--field-border); border-radius: 8px; background: #fff; color: var(--text); width: 100%; box-sizing: border-box; }
 .cap-input:focus-visible, .cap-btn:focus-visible, .cap-step:focus-visible, .cap-link:focus-visible, .cap-consent:focus-visible, summary:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
-.cap-consent { max-height: 38vh; overflow: auto; border: 1px solid var(--line); border-radius: 8px; padding: 12px; background: var(--surface); display: flex; flex-direction: column; gap: 10px; }
+.cap-consent { border: 1px solid var(--line); border-radius: 8px; padding: 12px; background: var(--surface); display: flex; flex-direction: column; gap: 10px; } /* no inner scroll box: the page scrolls, so the whole notice can always be read */
 .cap-check { display: flex; gap: 12px; align-items: flex-start; min-height: 48px; padding: 6px 0; }
 .cap-check input { width: 28px; height: 28px; flex: none; margin-top: 2px; accent-color: var(--blue); }
 
-.cap-bar { position: sticky; bottom: 0; display: flex; flex-direction: column; gap: 8px; padding: 12px 0 calc(12px + env(safe-area-inset-bottom)); background: linear-gradient(to top, var(--bg) 80%, transparent); margin-top: 8px; }
+/* Buttons sit in the page after the content (never floating over it), so nothing is ever covered by them at any width. */
+.cap-bar { display: flex; flex-direction: column; gap: 8px; padding: 12px 0 calc(12px + env(safe-area-inset-bottom)); margin-top: 8px; }
 .cap-btn { display: inline-flex; align-items: center; justify-content: center; min-height: 48px; padding: 10px 16px; font-size: 16px; font-weight: 700; border-radius: 10px; border: 2px solid transparent; cursor: pointer; text-decoration: none; text-align: center; box-sizing: border-box; width: 100%; }
 .cap-btn[disabled] { opacity: 0.55; cursor: not-allowed; }
 .cap-btn--primary { background: var(--blue); color: #fff; }
@@ -92,5 +93,3 @@
 
 @media (prefers-reduced-motion: no-preference) { .cap-btn { transition: background 0.15s; } }
 
-/* On the shot screen the tip and drawing come first; the buttons follow in the page instead of floating over them. */
-.cap-screen--shot .cap-bar { position: static; background: none; padding-bottom: 12px; }

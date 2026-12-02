@@ -10,6 +10,8 @@ export interface ListedPhoto {
   landscape: boolean | null;
   qc: { overall: 'pass' | 'warn' | 'fail'; reasons: string[] } | null;
   uploadedAt?: string;
+  /** The person on site chose "Use this photo anyway" for the latest check. */
+  userOverridden?: boolean;
 }
 
 export interface RecaptureItem {
@@ -19,6 +21,7 @@ export interface RecaptureItem {
   severity: 'fail' | 'warn';
   reasons: string[];
   offerInBetween: boolean;
+  userOverridden: boolean;
 }
 
 /** Reasons that are not photo-qc codes. `portrait_orientation` is detected on the server from the decoded size;
@@ -43,6 +46,7 @@ export function buildRecaptureList(photos: ListedPhoto[]): RecaptureItem[] {
       item: {
         photoId: p.id, shotNo: p.shotNo, label, severity, reasons,
         offerInBetween: reasons.includes('low_overlap'),
+        userOverridden: !!p.userOverridden,
       },
     });
   };

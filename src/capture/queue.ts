@@ -14,6 +14,20 @@ export interface QueueItem {
   previewUrl: string;
 }
 
+/** How much this phone holds before sending: 24 photos or 250 MiB, whichever comes first (Tech ruling, MN-04 fixes). */
+export const MAX_QUEUE_PHOTOS = 24;
+export const MAX_QUEUE_BYTES = 250 * 1024 * 1024;
+export type QueueFullReason = 'count' | 'bytes';
+export class QueueFullError extends Error {
+  constructor(public readonly reason: QueueFullReason) { super(`queue_full_${reason}`); }
+}
+/** Pure check used by add(): would one more photo of `newBytes` fit? Returns why not, or null. */
+export function queueFullReason(heldSizes: number[], newBytes: number): QueueFullReason | null {
+  if (heldSizes.length + 1 > MAX_QUEUE_PHOTOS) return 'count';
+  if (heldSizes.reduce((a, b) => a + b, 0) + newBytes > MAX_QUEUE_BYTES) return 'bytes';
+  return null;
+}
+
 export interface QueueEvents {
   onResult(item: QueueItem, result: UploadResult): void;
   /** A refusal that retrying will not fix (HEIC, duplicate, withdrawn...). The item is dropped from the queue. */
@@ -82,7 +96,10 @@ export class UploadQueue {
     if (this.items.length) this.kick(0);
   }
 
+  /** Throws QueueFullError when the phone already holds the limit (nothing is added, nothing is lost: the held photos keep sending). */
   add(file: Blob, target: Target): QueueItem {
+    const full = queueFullReason(this.items.map(i => i.file.size), file.size);
+    if (full) throw new QueueFullError(full);
     const item: QueueItem = { id: `${Date.now()}-${++counter}`, sessionId: this.sessionId, file, target, state: 'queued', attempts: 0, previewUrl: URL.createObjectURL(file) };
     this.items.push(item);
     void idb('readwrite', s => s.put({ id: item.id, sessionId: item.sessionId, file, target }));

@@ -47,11 +47,11 @@ export async function inTransaction<T>(p: Pool, fn: (c: PoolClient) => Promise<T
   }
 }
 
-/** The schema must be migrated (through 0005) by the guarded runner. The app never runs migrations. */
+/** The schema must be migrated (through 0006) by the guarded runner. The app never runs migrations. */
 export async function schemaIsReady(p: Pool): Promise<boolean> {
   try {
     const r = await p.query(`SELECT max(version)::int AS v FROM capture.capture_schema_migrations`);
-    return (r.rows[0]?.v ?? 0) >= 5;
+    return (r.rows[0]?.v ?? 0) >= 6;
   } catch {
     return false;
   }

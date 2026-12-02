@@ -2,7 +2,7 @@ import { ReactNode, useState } from 'react';
 import {
   BTN, CAMERA_DENIED, CHECKING, CONSENT_ATTESTED, CONSENT_BODY, CONSENT_CHECKBOX, CONSENT_TITLE, DRAFT_MARKER, DRAFT_NOTE, EXTRA_TIP, FINISH,
   GROUND_ACK, HEIC, HELP_LINE, HELP_PHONE_HREF, HELP_PHONE_TEXT, INTRO_BODY, INTRO_SETTINGS, INTRO_TITLE, IN_BETWEEN_TIP, LIBRARY_WARNING, OFFLINE,
-  PORTRAIT_PROMPT, QC_DID_NOT_RUN, RECAPTURE_EMPTY, REFS, RETAKE_SHEET_TITLE, SAFETY_LINE, SHARED_FRAMING, SHOTS, UPLOAD_FAILED, WARN_SHEET_TITLE, WITHDRAWN,
+  PLAN_NOTE, OVERRIDDEN_NOTE, PORTRAIT_PROMPT, QC_DID_NOT_RUN, RECAPTURE_EMPTY, REFS, RETAKE_SHEET_TITLE, SAFETY_LINE, SHARED_FRAMING, SHOTS, UPLOAD_FAILED, WARN_SHEET_TITLE, WITHDRAWN,
   reasonCopy,
 } from './copy';
 import { OsFamily } from './jpegInfo';
@@ -65,7 +65,7 @@ export function ConsentScreen(p: ConsentProps) {
       <p className="cap-brand">K&amp;D Roofing</p>
       <DraftBanner show={p.draft} />
       <h1 className="cap-h1">{CONSENT_TITLE}</h1>
-      <div className="cap-consent" tabIndex={0} aria-label="Photo notice">
+      <div className="cap-consent" role="region" aria-label="Photo notice">
         {CONSENT_BODY.map((t, i) => <p key={i} className="cap-p">{t}</p>)}
       </div>
       <label className="cap-check"><input type="checkbox" checked={p.consent} onChange={e => p.onConsent(e.target.checked)} data-testid="consent-box" /><span>{CONSENT_CHECKBOX}</span></label>
@@ -88,6 +88,7 @@ export function IntroScreen({ onStart }: { onStart: () => void }) {
       <SafetyLine />
       <h1 className="cap-h1">{INTRO_TITLE}</h1>
       <p className="cap-p">{INTRO_BODY}</p>
+      <p className="cap-p" data-testid="plan-note">{PLAN_NOTE}</p>
       <ul className="cap-list">{INTRO_SETTINGS.map((t, i) => <li key={i}>{t}</li>)}</ul>
       <Bar><button type="button" className="cap-btn cap-btn--primary" onClick={onStart} data-testid="take-front">{BTN.takeFront}</button></Bar>
     </section>
@@ -172,7 +173,8 @@ export interface ResultProps {
   reasons: string[];
   previewUrl: string | null;
   canUseAnyway: boolean;
-  onRetake: () => void; onContinue: () => void;
+  onRetake: () => void; onContinue: () => void; onUseAnyway: () => void;
+  busy?: boolean;
 }
 
 export function ResultSheet(p: ResultProps) {
@@ -186,7 +188,7 @@ export function ResultSheet(p: ResultProps) {
       <Bar>
         <button type="button" className="cap-btn cap-btn--primary" onClick={p.onRetake} data-testid="retake">{BTN.retake}</button>
         {p.kind === 'warn' && <button type="button" className="cap-btn cap-btn--secondary" onClick={p.onContinue} data-testid="continue-warn">Continue</button>}
-        {p.kind === 'fail' && p.canUseAnyway && <button type="button" className="cap-btn cap-btn--text" onClick={p.onContinue} data-testid="use-anyway">{BTN.useAnyway}</button>}
+        {p.kind === 'fail' && p.canUseAnyway && <button type="button" className="cap-btn cap-btn--text" onClick={p.onUseAnyway} disabled={p.busy} data-testid="use-anyway">{BTN.useAnyway}</button>}
       </Bar>
     </section>
   );
@@ -398,6 +400,7 @@ export function ReviewScreen(p: ReviewProps) {
             {p.thumbs[item.photoId] && <img className="cap-thumb" src={p.thumbs[item.photoId]} alt={`${item.label} photo, ${item.severity === 'fail' ? 'needs a retake' : 'optional retake'}`} />}
             <div className="cap-recap__body">
               <strong>{item.label}</strong>
+              {item.userOverridden && <p className="cap-p cap-note" data-testid="overridden-note">{OVERRIDDEN_NOTE}</p>}
               {item.reasons.includes('qc_not_run')
                 ? <p className="cap-p">{OFFLINE.notChecked}</p>
                 : <ReasonList reasons={item.reasons} shotNo={item.shotNo} />}

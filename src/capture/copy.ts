@@ -9,7 +9,7 @@ export const SAFETY_LINE = 'Stay on the ground. Do not use a ladder or get on th
 
 export const CONSENT_TEXT_VERSION = 'mn-04-consent-v0.1-proposal';
 export const DRAFT_MARKER = 'DRAFT, not approved';
-export const DRAFT_NOTE = 'This wording is a proposal. Do not use it with real customers until Todd approves it.';
+export const DRAFT_NOTE = 'This wording is a proposal. Do not use it with real customers until approved.';
 
 export const CONSENT_TITLE = 'Photos of your roof';
 export const CONSENT_BODY: string[] = [
@@ -50,6 +50,7 @@ export const BTN = {
   dontKnow: "I don't know",
   skip: 'Skip for now',
   cancel: 'Cancel',
+  ok: 'OK',
   getHelp: 'Get help',
 } as const;
 
@@ -153,6 +154,15 @@ export const OFFLINE = {
   notChecked: 'Not checked yet',
   finishOffline: 'We will mark this session sent as soon as the photos go through. Please keep this page open, or come back when you have a signal.',
 };
+/** Added with MN-04 fixes (not in the QC-passed copy deck): what the offline queue says when this phone is holding too much. */
+export const QUEUE_FULL = {
+  title: 'This phone is holding too many photos',
+  count: (max: number) => `This phone is holding ${max} photos that have not sent yet. Connect to Wi-Fi or get a signal so they can send, then take the next photo. Nothing was lost.`,
+  bytes: 'The photos waiting to send take up a lot of space on this phone. Connect to Wi-Fi or get a signal so they can send, then take the next photo. Nothing was lost.',
+};
+/** Added with MN-04 fixes: left and right on the plan are the viewer's, standing in the street facing the front. */
+export const PLAN_NOTE = 'Left and right are as you see them from the street, facing the front of the house.';
+export const OVERRIDDEN_NOTE = 'You chose to keep this photo. It stays on this list, and the report may be marked provisional.';
 export const UPLOAD_FAILED = { title: 'The photo did not send', body: 'The photo is still on this phone. Nothing was lost. Try sending it again.' };
 export const HEIC = {
   title: 'This photo needs to be taken as a JPEG',

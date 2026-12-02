@@ -5,7 +5,7 @@ import { capturePool, schemaIsReady } from './db';
 import { LocalFsStorage } from './storage';
 import { pythonQcRunner, QcRunner } from './qc';
 import {
-  Actor, assertSessionAcceptsPhotos, CaptureError, createSession, Deps, finishSession, getSessionView, readOriginal, rerunQc, saveReferences,
+  Actor, assertSessionAcceptsPhotos, CaptureError, createSession, Deps, finishSession, getSessionView, readOriginal, rerunQc, overridePhoto, saveReferences,
   snapshotRecapture, uploadPhoto,
 } from './service';
 import { SHOTS } from './shots';
@@ -91,6 +91,10 @@ export function createCaptureRouter(opts: RouterOptions = {}): Router {
 
   r.post('/sessions/:id/photos/:photoId/qc', withDeps(async (d, actor, req, res) => {
     res.json(await rerunQc(d, actor, req.params.id, req.params.photoId));
+  }));
+
+  r.post('/sessions/:id/photos/:photoId/override', withDeps(async (d, actor, req, res) => {
+    res.json(await overridePhoto(d, actor, req.params.id, req.params.photoId));
   }));
 
   r.get('/sessions/:id/photos/:photoId/file', withDeps(async (d, actor, req, res) => {

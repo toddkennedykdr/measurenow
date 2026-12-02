@@ -578,12 +578,67 @@ class GuardsAreReversible(unittest.TestCase):
     def test_down_reopens_and_up_recloses(self):
         db = PG.create_db("guards_roundtrip")
         migrate.up(db)
-        self.assertEqual(migrate.down(db, to=4), [5])
+        self.assertEqual(migrate.down(db, to=4), [6, 5])
         self.assertEqual(q(db, "SELECT count(*) FROM pg_trigger WHERE tgname IN ('roof_edits_no_truncate','capture_sessions_protect_consent')"), "0")
         self.assertIn("BEFORE INSERT ON", q(db, "SELECT pg_get_triggerdef(oid) FROM pg_trigger WHERE tgname='photos_require_consent'"))
-        self.assertEqual(migrate.up(db), [5])
+        self.assertEqual(migrate.up(db), [5, 6])
         self.assertEqual(q(db, "SELECT count(*) FROM pg_trigger WHERE tgname IN ('roof_edits_no_truncate','capture_sessions_protect_consent')"), "2")
         self.assertIn("INSERT OR UPDATE OF session_id", q(db, "SELECT pg_get_triggerdef(oid) FROM pg_trigger WHERE tgname='photos_require_consent'"))
+
+
+class PhotoQcOverrides(unittest.TestCase):
+    """0006: "Use this photo anyway" is recorded with who, when and which checks had failed."""
+
+    def setUp(self):
+        self.sid = session()
+        self.pid = photo(self.sid, shot=3)
+        self.cid = q(DB, f"INSERT INTO capture.photo_quality_checks (photo_id, thresholds_version, overall_status, fail_reasons) "
+                         f"VALUES ('{self.pid}', 'pilot-0', 'fail', '{{blur}}') RETURNING id").splitlines()[0]
+
+    def ins(self, check="auto", reasons="'{blur}'", by="'user:1001'", kind=None, pid=None):
+        check = f"'{self.cid}'" if check == "auto" else ("NULL" if check is None else f"'{check}'")
+        return (f"INSERT INTO capture.photo_qc_overrides (photo_id, quality_check_id, failed_reasons, overridden_by_ref"
+                f"{', override_kind' if kind else ''}) VALUES ('{pid or self.pid}', {check}, {reasons}, {by}{', ' + kind if kind else ''})")
+
+    def test_valid_override_records_who_when_and_which_checks(self):
+        ok, err = H.try_sql(DB, self.ins(reasons="'{blur,low_overlap}'"))
+        self.assertTrue(ok, err)
+        row = q(DB, f"SELECT overridden_by_ref || '|' || array_to_string(failed_reasons, ',') || '|' || (overridden_at IS NOT NULL) || '|' || override_kind "
+                    f"FROM capture.photo_qc_overrides WHERE photo_id='{self.pid}'")
+        self.assertEqual(row, "user:1001|blur,low_overlap|true|use_anyway")
+
+    def test_shape_rules(self):
+        rejected(self, self.ins(by="'Todd Kennedy'"), "overridden_by_ref")           # opaque refs only, no names
+        rejected(self, self.ins(by="NULL"), "overridden_by_ref")
+        rejected(self, self.ins(reasons="'{}'"), "failed_reasons")                      # which checks failed is required
+        rejected(self, self.ins(kind="'approved_by_boss'"), "override_kind")
+
+    def test_same_photo_check_and_one_override_per_check(self):
+        other = photo(self.sid, shot=4)
+        rejected(self, self.ins(pid=other), "qc_overrides_same_photo_check")            # a check run of another photo is refused
+        ok, err = H.try_sql(DB, self.ins())
+        self.assertTrue(ok, err)
+        rejected(self, self.ins(), "photo_qc_overrides_one_per_check")
+        ok, err = H.try_sql(DB, self.ins(check=None, reasons="'{portrait_orientation}'"))  # a failure that is not a photo-qc row
+        self.assertTrue(ok, err)
+        rejected(self, self.ins(check=None, reasons="'{portrait_orientation}'"), "photo_qc_overrides_one_without_check")
+
+    def test_rows_cannot_be_edited_and_go_with_their_photo(self):
+        ok, err = H.try_sql(DB, self.ins())
+        self.assertTrue(ok, err)
+        rejected(self, f"UPDATE capture.photo_qc_overrides SET overridden_by_ref='user:2' WHERE photo_id='{self.pid}'", "cannot be changed")
+        ok, err = H.try_sql(DB, f"DELETE FROM capture.photos WHERE id='{self.pid}'")
+        self.assertTrue(ok, err)
+        self.assertEqual(q(DB, f"SELECT count(*) FROM capture.photo_qc_overrides WHERE photo_id='{self.pid}'"), "0")
+
+    def test_down_removes_it_and_up_restores_it(self):
+        db = PG.create_db("override_roundtrip")
+        migrate.up(db)
+        self.assertEqual(migrate.down(db, to=5), [6])
+        self.assertEqual(q(db, "SELECT count(*) FROM pg_tables WHERE tablename='photo_qc_overrides'"), "0")
+        self.assertEqual(q(db, "SELECT count(*) FROM pg_constraint WHERE conname='quality_checks_photo_id_id'"), "0")
+        self.assertEqual(migrate.up(db), [6])
+        self.assertEqual(q(db, "SELECT count(*) FROM pg_tables WHERE tablename='photo_qc_overrides'"), "1")
 
 
 class NoBlobs(unittest.TestCase):
