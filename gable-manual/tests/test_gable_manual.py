@@ -216,6 +216,40 @@ class InputsThatDoNotFitAreBlocking(unittest.TestCase):
         self.assertIn("gable_ends_disagree", self.codes(rep))
 
 
+    def test_an_optional_plan_rake_that_stops_short_of_the_ridge_is_refused(self):
+        c = copy.deepcopy(CASES[0])
+        # shorten the first rake: one end stays on the front-left corner, the other stops halfway to the ridge
+        rake = next(p for p in c["plan"]["polylines"] if p["edgeClass"] == "rake")
+        a, b = rake["points"][0], rake["points"][-1]
+        rake["points"] = [a, [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]]
+        with self.assertRaises(InputError) as ctx:
+            build(request(c))
+        self.assertIn("does_not_reach_ridge", str(ctx.exception))
+        self.assertIn("plan_rake", str(ctx.exception))
+
+    def test_a_plan_with_no_rakes_still_builds(self):
+        c = copy.deepcopy(CASES[0])
+        c["plan"]["polylines"] = [p for p in c["plan"]["polylines"] if p["edgeClass"] != "rake"]
+        b, rep = full(c)
+        self.assertEqual(rep["status"], "complete")
+        self.assertLessEqual(rel(rep["total_area_sqft"], c["expected"]["total_area"]), AREA_TOL)
+
+    def test_a_plan_rake_traced_along_the_whole_gable_end_is_accepted(self):
+        # front corner to back corner: the ridge end sits on that segment, so the rake does reach the ridge
+        c = copy.deepcopy(CASES[0])
+        rakes = [p for p in c["plan"]["polylines"] if p["edgeClass"] == "rake"]
+        rakes[0]["points"] = [rakes[0]["points"][0], [rakes[0]["points"][0][0], rakes[0]["points"][0][1] + (rakes[0]["points"][-1][1] - rakes[0]["points"][0][1]) * 2]]
+        # easier: use the known front and back left corners from the front and back eave traces
+        front = next(p for p in c["plan"]["polylines"] if p.get("side") == "front")
+        back = next(p for p in c["plan"]["polylines"] if p.get("side") == "back")
+        # left ends: the points with the smaller x in unrotated g01, but the plan may be rotated.
+        # pair the first front point with the nearest back point
+        fa = front["points"][0]
+        ba = min(back["points"], key=lambda q: (q[0] - fa[0]) ** 2 + (q[1] - fa[1]) ** 2)
+        rakes[0]["points"] = [fa, ba]
+        b, rep = full(c)
+        self.assertEqual(rep["status"], "complete", (rep.get("blocking"), str(rep)[:200]))
+
 class BadRequests(unittest.TestCase):
     def test_rejected(self):
         c = CASES[5]
@@ -291,6 +325,22 @@ class EditsRecalculate(unittest.TestCase):
         rep = report({"build": self.b, "graph": e2["graph"], "graphVersion": 3, "references": live_refs(self.c)})
         self.assertEqual(rep["status"], "complete")
         self.assertLessEqual(rel(rep["total_area_sqft"], self.c["expected"]["total_area"]), AREA_TOL)
+
+    def test_a_no_op_key_is_not_an_edit(self):
+        v = self.rep["vertices"]
+        nz = v["R0"]["xyz"][:]
+        nz[2] += 1
+        e, rep = self.after({"R0": nz, "S0": v["S0"]["xyz"], "S1": v["S1"]["xyz"]})
+        self.assertEqual([x["vertex"] for x in e["edits"]], ["R0"])
+        self.assertEqual(e["edits"][0]["before"], v["R0"]["xyz"])
+        self.assertNotEqual(rep["vertices"]["R0"]["xyz"], v["R0"]["xyz"])
+        self.assertEqual(rep["vertices"]["S0"]["xyz"], v["S0"]["xyz"])
+
+    def test_moves_that_do_not_change_any_vertex_are_refused(self):
+        v = self.rep["vertices"]
+        with self.assertRaises(InputError) as ctx:
+            edit({"graph": self.b["graph"], "moves": {"S0": v["S0"]["xyz"], "S1": v["S1"]["xyz"]}})
+        self.assertEqual(str(ctx.exception), "moves_unchanged")
 
     def test_bad_edits_are_refused(self):
         for moves in ({}, {"Z9": [0, 0, 0]}, {"S0": [0, 0]}, {"S0": [0, 0, float("inf")]}, {"S0": [0, 0, 5000]}, {"S0": [True, 0, 0]}):

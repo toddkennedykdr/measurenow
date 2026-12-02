@@ -25,7 +25,8 @@ export function startLocalPg({ databases = ['capture_dev'], migrate = databases 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mn04-pg-'));
   const sock = path.join(dir, 'sock');
   fs.mkdirSync(sock);
-  const port = 55000 + Math.floor(Math.random() * 4999);
+  let port;
+  do { port = 55000 + Math.floor(Math.random() * 4999); } while (port === 55529);
   const env = cleanEnv();
   execFileSync(path.join(bin, 'initdb'), ['-D', path.join(dir, 'data'), '-U', 'postgres', '--auth=trust', '-E', 'UTF8', '--no-sync'], { env, stdio: 'pipe' });
   execFileSync(path.join(bin, 'pg_ctl'), ['-D', path.join(dir, 'data'), '-o', `-p ${port} -k ${sock} -c listen_addresses= -c fsync=off -c synchronous_commit=off -c full_page_writes=off`,

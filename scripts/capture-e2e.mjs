@@ -124,12 +124,29 @@ try {
   await page.getByRole('button', { name: 'Continue' }).click();
   await page.getByTestId('consent-box').check();
   await page.getByTestId('ground-box').check();
+  // LOW-2: at 320x568 the inspector has scrolled to Start, then to "take front". Shot 1 must reset scroll so the street-view note is in view on first paint.
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await page.waitForTimeout(100);
   await page.getByTestId('start-guide').click();
   await page.getByTestId('screen-intro').waitFor();
   check('consent: the session was created only after consent (1 row, consent recorded)', count("SELECT count(*) FROM capture.capture_sessions WHERE consent_given AND consent_at IS NOT NULL AND ground_safety_ack_at IS NOT NULL") === 1);
   check('no photo was sent before consent', !reqs.some(r => r.startsWith('PUT ')) && reqs.findIndex(r => r.startsWith('POST /api/capture/sessions')) >= 0);
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await page.waitForTimeout(100);
   await page.getByTestId('take-front').click();
   await page.getByTestId('screen-coach').waitFor();
+  const noteView = await page.evaluate(() => {
+    const el = document.querySelector('[data-testid="plan-note-shot"]');
+    const b = el.getBoundingClientRect();
+    return { top: b.top, bottom: b.bottom, viewH: window.innerHeight, scrollY: window.scrollY, text: el ? el.textContent : '' };
+  });
+  check('at 320x568, shot 1 first paint shows the street-view left/right note in the viewport (scroll reset after consent and intro)',
+    noteView.scrollY === 0 && noteView.top >= 0 && noteView.bottom <= noteView.viewH + 0.5
+    && noteView.text === 'Left and right are as you see them from the street, facing the front of the house.',
+    JSON.stringify(noteView));
+  await shot('02-shot-guide-1-plan-note-320x568.png');
+  await page.setViewportSize({ width: 390, height: 844 });
 
   // HEIC and a portrait photo are stopped on the phone, before anything is sent
   const putsBefore = reqs.filter(r => r.startsWith('PUT ')).length;

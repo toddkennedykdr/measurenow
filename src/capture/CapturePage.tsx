@@ -76,6 +76,14 @@ export default function CapturePage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // LOW-2: arriving from a scrolled-down consent or intro (Start / "take front" sit at the bottom at 320x568)
+  // must not leave the next screen at that scroll offset. Reset on consent, intro, and each coach shot.
+  useEffect(() => {
+    if (step === 'consent' || step === 'intro' || (step === 'shot' && phase.k === 'coach')) {
+      window.scrollTo(0, 0);
+    }
+  }, [step, phase.k, target.shotNo]);
+
   const attachQueue = useCallback((sessionId: string) => {
     queueRef.current?.dispose();
     const q = new UploadQueue(sessionId, {

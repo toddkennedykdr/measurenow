@@ -48,6 +48,8 @@ class TempPostgres:
         self.sock = self.root / "sock"
         self.sock.mkdir()
         self.port = random.randint(55000, 59999)
+        if self.port == 55529:
+            self.port = 55530
         self.psql = shutil.which("psql") or str(self.bin / "psql")
         self._env = migrate.scrubbed_env()
         self._started = False

@@ -19,7 +19,7 @@ export interface CaptureConfig {
   storageEnv: StorageEnv;
   python: string;
   qcTimeoutMs: number;
-  /** The consent wording is a proposal until Todd approves this exact version id. */
+  /** The consent wording is a proposal until owner approval of this exact version id. */
   consentApprovedVersion: string | null;
   /** Show the visible "DRAFT, not approved" marker. Always in non-production, and in production until approved. */
   consentDraft: boolean;
@@ -28,7 +28,7 @@ export interface CaptureConfig {
 export const REPO_ROOT = path.resolve(__dirname, '..', '..');
 
 export function loadCaptureConfig(env: NodeJS.ProcessEnv = process.env): CaptureConfig {
-  // Deliberately NOT DATABASE_URL: capture data lives in its own database until Todd and Tech approve a rollout.
+  // Deliberately NOT DATABASE_URL: capture data lives in its own database until owner approval for a rollout.
   const databaseUrl = (env.CAPTURE_DATABASE_URL ?? '').trim();
   if (!databaseUrl) throw new CaptureConfigError('capture_database_not_configured');
   const propertySalt = (env.CAPTURE_PROPERTY_SALT ?? '').trim();

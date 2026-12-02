@@ -201,7 +201,19 @@ try {
       const bad = await c.call('PATCH', `/api/capture/sessions/${sid}/gable/vertices`, { json: { baseVersion: 2, moves } });
       check(`edit: ${JSON.stringify(moves)} is refused (${code}) and stores nothing`, bad.status === 400 && bad.data.error === code && count(`SELECT count(*) FROM capture.roof_edits WHERE session_id = '${sid}'`) === 2, bad.text);
     }
-    const back = await c.call('PATCH', `/api/capture/sessions/${sid}/gable/vertices`, { json: { baseVersion: 2, moves: { R0: before, R1: r1.vertices.R1.xyz } } });
+    const cur = (await c.call('GET', `/api/capture/sessions/${sid}/gable`)).data;
+    const noopOnly = await c.call('PATCH', `/api/capture/sessions/${sid}/gable/vertices`, { json: { baseVersion: 2, moves: { S0: cur.vertices.S0.xyz, S1: cur.vertices.S1.xyz } } });
+    check('edit: moves that do not change any vertex are refused (400 moves_unchanged), no new version or roof_edits row',
+      noopOnly.status === 400 && noopOnly.data.error === 'moves_unchanged'
+      && count(`SELECT count(*) FROM capture.roof_graph_versions WHERE session_id = '${sid}'`) === 2
+      && count(`SELECT count(*) FROM capture.roof_edits WHERE session_id = '${sid}'`) === 2, noopOnly.text);
+    const mixed = await c.call('PATCH', `/api/capture/sessions/${sid}/gable/vertices`, { json: { baseVersion: 2, moves: { R0: before, R1: r1.vertices.R1.xyz, S0: cur.vertices.S0.xyz } } });
+    check('edit: a no-op key mixed with a real move writes no roof_edits row for the unchanged vertex',
+      mixed.status === 200 && mixed.data.graphVersion === 3 && mixed.data.status === 'complete'
+      && rel(mixed.data.total_area_sqft, cs.expected.total_area) <= AREA_TOL
+      && count(`SELECT count(*) FROM capture.roof_edits WHERE session_id = '${sid}'`) === 4
+      && sql(`SELECT string_agg(target_key, ',' ORDER BY target_key) FROM capture.roof_edits WHERE session_id = '${sid}' AND graph_version = 3`) === 'R0,R1', mixed.text.slice(0, 200));
+    const back = mixed; // the mixed PATCH already restored R0/R1 (version 3, COMPLETE)
     check('edit: moving back gives version 3, COMPLETE again and the original analytic numbers', back.status === 200 && back.data.graphVersion === 3 && back.data.status === 'complete'
       && rel(back.data.total_area_sqft, cs.expected.total_area) <= AREA_TOL && count(`SELECT count(*) FROM capture.roof_edits WHERE session_id = '${sid}'`) === 4);
     const ex = await c.call('GET', `/api/capture/sessions/${sid}/gable/export`);
@@ -279,6 +291,21 @@ try {
     }
     const r = await c.call('POST', `/api/capture/sessions/${corner.sid}/gable`, { json: { input: 'photo', traces: [{ photoId: corner.ids[2], edgeClass: 'rake', points: [[0, 0], [1, 1]] }] } });
     check('traces on a corner photo are refused (square-on photos only) -> 400 trace_photo_not_square_on', r.status === 400 && r.data.error === 'trace_photo_not_square_on', r.text);
+    // INFO-2: a plan rake with one end on a corner that does not reach the ridge is refused (400), not ignored
+    {
+      const cs = JSON.parse(JSON.stringify(CASES[0]));
+      const rake = cs.plan.polylines.find(p => p.edgeClass === 'rake');
+      const a = rake.points[0], b = rake.points[rake.points.length - 1];
+      rake.points = [a, [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]];
+      const { sid: sidShort } = await newSession([1, 3]);
+      await saveRefs(sidShort, cs.references);
+      const nTrace = count('SELECT count(*) FROM capture.roof_trace_sets');
+      const short = await c.call('POST', `/api/capture/sessions/${sidShort}/gable`, { json: bodyFor(cs, {}) });
+      check('a plan rake that stops short of the ridge is refused (400, names the rake), nothing stored',
+        short.status === 400 && /plan_rake[0-9]_does_not_reach_ridge/.test(short.data.error)
+        && count('SELECT count(*) FROM capture.roof_trace_sets') === nTrace
+        && count(`SELECT count(*) FROM capture.roof_graph_versions WHERE session_id = '${sidShort}'`) === 0, short.text);
+    }
     const nt = await c.call('GET', `/api/capture/sessions/${corner.sid}/gable`);
     check('GET before any build -> 404 gable_not_built', nt.status === 404 && nt.data.error === 'gable_not_built');
   }

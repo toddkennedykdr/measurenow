@@ -648,7 +648,7 @@ class PhotoQcOverrides(unittest.TestCase):
 
 
 class PhotoQcOverridesAppendOnly(unittest.TestCase):
-    """0007 (Tester LOW-1 at 3ff97c4): DELETE and TRUNCATE are refused, like roof_edits."""
+    """0007 (LOW-1 at 3ff97c4): DELETE and TRUNCATE are refused, like roof_edits."""
 
     def setUp(self):
         self.sid = session()

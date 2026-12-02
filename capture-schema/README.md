@@ -57,7 +57,7 @@ shot numbering, FK RESTRICT/CASCADE behavior, same-session photo tags, unique li
 | 0004 | manual_edit_provenance | `roof_edits` (append-only) |
 | 0005 | consent_update_and_truncate_guards | closes Tester LOW-A/B/C: consent trigger also covers UPDATE (photo moves; clearing or changing consent while photos exist), and a `BEFORE TRUNCATE` guard on `roof_edits` |
 | 0006 | photo_qc_overrides | MN-04: `photo_qc_overrides`, the record of "Use this photo anyway" (who, when, which checks had failed); `UNIQUE (photo_id, id)` on `photo_quality_checks` |
-| 0007 | photo_qc_overrides_append_only | Tester LOW-1 at 3ff97c4: `photo_qc_overrides` refuses DELETE (row trigger) and TRUNCATE (statement trigger, also via CASCADE), and its foreign keys become ON DELETE RESTRICT, like `roof_edits` |
+| 0007 | photo_qc_overrides_append_only | LOW-1 at 3ff97c4: `photo_qc_overrides` refuses DELETE (row trigger) and TRUNCATE (statement trigger, also via CASCADE). Foreign keys are ON DELETE RESTRICT on purpose, like `roof_edits`; a future purge job gets its own approved path and is not built now |
 | 0008 | roof_trace_sets | MN-06: the inspector's traces (plan units or photo pixels, tagged by edge class) behind each manual gable build, with status, missing inputs and the outcome; append-only (UPDATE, DELETE, TRUNCATE refused); a PROVISIONAL row never points at a graph version |
 
 ## ER summary
@@ -96,7 +96,7 @@ Also: `capture_mode`, `capture_device_model`, capped `capture_conditions` JSON, 
 ### Photo overrides (0006)
 `photo_qc_overrides` records that the person on site chose to keep a photo that failed an automatic check: `photo_id`, the `quality_check_id` they were looking at
 (same photo, enforced by a composite FK; NULL only for a failure that is not a photo-qc row, such as portrait orientation), `failed_reasons` (the photo-qc codes at that moment, 1 to 20),
-`overridden_by_ref` (opaque `user:42`, pattern-checked so names cannot be stored) and `overridden_at`. One override per photo and check. Append-only (0007): UPDATE, DELETE and TRUNCATE raise, and a photo or check run with an override cannot be deleted (RESTRICT).
+`overridden_by_ref` (opaque `user:42`, pattern-checked so names cannot be stored) and `overridden_at`. One override per photo and check. Append-only (0007): UPDATE, DELETE and TRUNCATE raise, and a photo or check run with an override cannot be deleted. The foreign keys are ON DELETE RESTRICT on purpose (matching `roof_edits`): a future retention purge gets its own approved path and is not built now.
 It does not change the quality-check row, and it does not decide whether an overridden photo may support a final report (MN-04 Q10 is open).
 
 ### Object storage key layout (design)

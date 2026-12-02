@@ -1,4 +1,4 @@
--- MN-04 follow-up / 0007: make photo_qc_overrides fully append-only, like roof_edits (Tester LOW-1 at 3ff97c4).
+-- MN-04 follow-up / 0007: make photo_qc_overrides fully append-only, like roof_edits (LOW-1 at 3ff97c4).
 -- 0006 refused UPDATE only; DELETE and TRUNCATE could still wipe the record of who kept a failed photo.
 --   * BEFORE DELETE row trigger and BEFORE TRUNCATE statement trigger raise (TRUNCATE ... CASCADE from photos too).
 --   * The two foreign keys become ON DELETE RESTRICT (as roof_edits' are), so deleting a photo or a check run that has an

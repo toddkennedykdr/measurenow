@@ -18,7 +18,7 @@ part of this milestone.
 - **Verified eave length**: a live `primary_scale` / `secondary_scale` reference on an eave edge (inches).
 - **Verified pitch**: the live `pitch_inclinometer` reference (rise per 12).
 - **Plan traces** (`input: "plan"`): polylines in any plan unit, each `{edgeClass, points}`; eaves need `side: "front" | "back"`.
-  Needs both eaves and the ridge; rakes are optional (corner check only). Scale = eave length / eave trace length;
+  Needs both eaves and the ridge. Rakes are optional, but a provided rake that has one end on an eave corner must reach the ridge; otherwise the request is refused (`400 plan_rakeN_does_not_reach_ridge`) and nothing is guessed. Scale = eave length / eave trace length;
   depth = distance between the eave lines x scale.
 - **Photo traces** (`input: "photo"`): pixel polylines tagged with a photo id. Square-on photos only: rakes on shot 3
   or 7 (gable ends), eave/ridge on shot 1 or 5. A gable photo needs both rakes. Depth = base width x (rake reference /
@@ -43,6 +43,7 @@ PROVISIONAL again with the reason. `verified` is always `false` here (MN-10 deci
 | photo: rakes meet / symmetric | 2% of base / 2% | blocking |
 | photo-implied pitch vs verified pitch | warn > 0.5/12, block > 1/12 | |
 | plan rake end off an eave corner | 2% of depth | warning |
+| plan rake with one end on a corner that never reaches the ridge | 2% of depth | `400 plan_rakeN_does_not_reach_ridge` |
 
 ## Run the tests (from the repo root)
     python3 -m unittest discover -s gable-manual/tests -t gable-manual
@@ -56,3 +57,4 @@ here and end to end through the API (`scripts/gable-manual.test.mjs`). Traces ar
 - Simple symmetric gable only; hips, valleys, dormers, L-shapes, off-centre ridges and mixed pitch stay PROVISIONAL.
 - Photo mode assumes square-on photos (no perspective correction); corner shots and extras are refused.
 - Robustness to real hand-tracing noise and lens distortion is untested; the five field gables wait for real data.
+- A deploy image that turns the flag on would need this directory and `geometry/` at `REPO_ROOT`, plus a Python interpreter (standard library only). No Dockerfile or Railway config is added here.

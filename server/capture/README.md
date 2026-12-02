@@ -15,7 +15,7 @@ With the flag OFF:
 * The client has no new entry point. The staff nav only probes `GET /api/capture/config` after login; a 404 means "show nothing". The
   capture screens are a lazy chunk that is only fetched when the route is opened and the probe said yes.
 
-The flag is read per process start. Do not add it to a committed `.env`, and do not set it on Railway until Todd and Tech approve a rollout.
+The flag is read per process start. Do not add it to a committed `.env`, and do not set it on Railway until owner approval for a rollout.
 
 ## Environment variables (all read lazily, only when the flag is ON)
 
@@ -28,7 +28,7 @@ The flag is read per process start. Do not add it to a committed `.env`, and do 
 | `CAPTURE_STORAGE_ENV` | `dev` (default), `test` or `prod`: only the `captures/{env}/...` key prefix. |
 | `PHOTO_QC_PYTHON` | Python interpreter that has the photo-qc dependencies (the venv). Default `python3`. |
 | `PHOTO_QC_TIMEOUT_MS` | Hard timeout for one photo-qc run. Default 30000, minimum 1000. |
-| `CAPTURE_CONSENT_APPROVED_VERSION` | The consent text version Todd approved. Until it equals the shipped version id, the screens show the "DRAFT, not approved" marker. In non-production the marker always shows. |
+| `CAPTURE_CONSENT_APPROVED_VERSION` | The consent text version the owner approved. Until it equals the shipped version id, the screens show the "DRAFT, not approved" marker. In non-production the marker always shows. |
 
 ## Migrations
 
@@ -114,6 +114,10 @@ The gable routes are owner (or admin) only, refuse withdrawn sessions, and also 
 timeout as photo-qc), which imports `gable-manual/` and `geometry/` (MN-02). Pure computation: no files, network or
 database in Python. Engine input errors become `400 <code>`; a broken worker becomes `503 gable_engine_unavailable`.
 See `gable-manual/README.md` for the model, the tolerances and what stays PROVISIONAL.
+
+A deploy image that turns the flag on would need `gable-manual/` and `geometry/` at `REPO_ROOT` (next to `server/`),
+plus a Python interpreter with the standard library (the engine has no third-party Python dependencies). This tree
+does not add a Dockerfile or Railway config.
 
 ## Withdrawal
 

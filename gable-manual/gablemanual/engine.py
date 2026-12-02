@@ -87,6 +87,20 @@ def _line_dist(p, a, b) -> float:
     return abs((b[0] - a[0]) * (a[1] - p[1]) - (a[0] - p[0]) * (b[1] - a[1])) / L
 
 
+def _seg_dist(p, a, b) -> float:
+    """Distance from p to the finite segment a–b."""
+    L2 = (b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2
+    if L2 == 0:
+        return _d(p, a)
+    t = max(0.0, min(1.0, ((p[0] - a[0]) * (b[0] - a[0]) + (p[1] - a[1]) * (b[1] - a[1])) / L2))
+    return _d(p, (a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])))
+
+
+def _poly_dist(p, pts) -> float:
+    """Shortest distance from p to a polyline."""
+    return min(_seg_dist(p, pts[i], pts[i + 1]) for i in range(len(pts) - 1))
+
+
 class Seg:
     def __init__(self, points: Sequence[Tuple[float, float]]):
         self.points = list(points)
@@ -252,11 +266,30 @@ def _plan(o: Outcome, plan: Any, L: Optional[float], pitch: Optional[float], ref
         if abs(R.length - F.length) / F.length > RIDGE_LEN_TOL:
             o.block("ridge_length_differs_from_eave", relative=round(abs(R.length - F.length) / F.length, 4))
     corners = [F.a, F.b, B.a, B.b]
+    # Expected ridge ends: midpoints of each gable (front corner to the opposite back corner), plus the ridge trace ends.
+    uf = F.unit()
+    mid_f, mid_b = F.mid, B.mid
+    perp = (-uf[1], uf[0])
+    if (mid_b[0] - mid_f[0]) * perp[0] + (mid_b[1] - mid_f[1]) * perp[1] < 0:
+        perp = (-perp[0], -perp[1])
+    ridge_ends = []
+    for c in (F.a, F.b):
+        target = (c[0] + perp[0] * depth_px, c[1] + perp[1] * depth_px)
+        back = min((B.a, B.b), key=lambda q: _d(q, target))
+        ridge_ends.append(((c[0] + back[0]) / 2, (c[1] + back[1]) / 2))
+    if ridges:
+        ridge_ends.extend([ridges[0]["seg"].a, ridges[0]["seg"].b])
+    tol = RAKE_CORNER_TOL * depth_px
     for i, t in enumerate(rakes):
-        # one end of each rake trace should sit on an eave corner
-        near = min(_d(p, c) for p in (t["seg"].a, t["seg"].b) for c in corners)
-        if near / depth_px > RAKE_CORNER_TOL:
+        pts = t["seg"].points
+        on_corner = min(_d(p, c) for p in (t["seg"].a, t["seg"].b) for c in corners) <= tol
+        reaches_ridge = min(_poly_dist(r, pts) for r in ridge_ends) <= tol
+        if not on_corner:
+            # both ends off a corner: already not silent (warning). Rakes are optional, so this is not a hard refusal.
             o.warn("rake_trace_off_corner", trace=f"plan.rake{i}")
+        elif not reaches_ridge:
+            # one end on a corner but the trace never reaches the ridge: refuse, do not ignore and do not guess.
+            raise InputError(f"plan_rake{i}_does_not_reach_ridge")
     if L is None:
         o.derived["plan_ratio_depth_to_eave"] = depth_px / F.length
         return None
@@ -433,8 +466,12 @@ def edit(req: Dict[str, Any]) -> Dict[str, Any]:
                 raise InputError("moves_invalid")
         clean[vid] = (float(xyz[0]), float(xyz[1]), float(xyz[2]))
     before = {k: list(g.vertex(k)) for k in clean}
-    g.edit_vertices(clean, source="inspector_manual")
-    edits = [{"vertex": k, "before": before[k], "after": list(clean[k])} for k in sorted(clean)]
+    # A key whose coordinates did not change is not an edit: it must not appear in the log or write a roof_edits row.
+    changed = {k: xyz for k, xyz in clean.items() if list(xyz) != before[k]}
+    if not changed:
+        raise InputError("moves_unchanged")
+    g.edit_vertices(changed, source="inspector_manual")
+    edits = [{"vertex": k, "before": before[k], "after": list(changed[k])} for k in sorted(changed)]
     return {"engine": ENGINE_VERSION, "graph": g.to_dict(), "edits": edits}
 
 

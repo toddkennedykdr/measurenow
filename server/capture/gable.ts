@@ -317,7 +317,10 @@ export async function editGableVertices(d: Deps, actor: Actor, sessionId: string
         `INSERT INTO capture.roof_graph_versions (session_id, version, graph, measurements, source, created_by_ref)
          VALUES ($1, $2, $3::jsonb, $4::jsonb, 'manual_inspector', $5)`,
         [sessionId, v, JSON.stringify(res.edit.graph), JSON.stringify(res.report.measurements), actorRef(actor)]);
-      for (const e of res.edit.edits as { vertex: string; before: number[]; after: number[] }[]) {
+      const edits = (res.edit.edits as { vertex: string; before: number[]; after: number[] }[])
+        .filter(e => e.before.length !== 3 || e.after.length !== 3 || e.before.some((n, i) => n !== e.after[i]));
+      if (edits.length === 0) throw new CaptureError(400, 'moves_unchanged');
+      for (const e of edits) {
         await c.query(
           `INSERT INTO capture.roof_edits (session_id, graph_version, edit_kind, target_key, before_value, after_value, source, actor_ref, photo_id, reason)
            VALUES ($1, $2, 'vertex_move', $3, $4::jsonb, $5::jsonb, 'inspector_manual', $6, $7, $8)`,
