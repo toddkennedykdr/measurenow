@@ -386,10 +386,10 @@ try {
     base_version_required: 'We could not tell which version of the drawing you were editing.', moves_invalid: 'Stay within the outline of the roof on the plan.',
     unknown_vertex: 'That point is not on this gable.', reason_invalid: 'The note is too long or is not valid text.', photo_not_found: 'That photo is not in this session.',
     graph_invalid: 'The stored drawing is not in a form we can use.', graph_not_a_gable: 'The stored drawing is not a simple gable, so it cannot be edited here.',
-    gable_provisional_no_geometry: 'This roof does not have a measured drawing to edit yet.', mystery: 'The drawing could not be used. Reload and try again, or call K&D Roofing at (919) 977-4074.',
+    mystery: 'The drawing could not be used. Reload and try again, or call K&D Roofing at (919) 977-4074.',
   };
   for (const [code, want] of Object.entries(EDIT)) {
-    await page.route('**/gable/vertices', r => r.fulfill({ status: code === 'gable_provisional_no_geometry' ? 409 : 400, contentType: 'application/json', body: JSON.stringify({ error: code }) }));
+    await page.route('**/gable/vertices', r => r.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ error: code }) }));
     await page.getByTestId('vertex-R1').focus(); await page.keyboard.press('ArrowRight');
     await page.getByTestId('save-moves').click();
     await page.getByTestId('error-edit').waitFor();
@@ -403,6 +403,34 @@ try {
   await page.getByTestId('notice').waitFor();
   check('400 moves_unchanged -> quiet notice (status, not an alert), no error banner', (await page.getByTestId('notice').innerText()) === 'Nothing moved. The drawing is unchanged.' && (await page.getByTestId('notice').getAttribute('role')) === 'status' && (await page.getByTestId('error-edit').count()) === 0);
   await page.unroute('**/gable/vertices'); await page.getByTestId('undo').click();
+
+  // real 409 gable_provisional_no_geometry (Tester MED-1): another tab rebuilds to provisional, then nudge S1 and Save
+  const NG = await newSession({ plan: PLAN() });
+  check('setup: complete 40x30 6/12 gable', NG.built.status === 201 && NG.built.data.status === 'complete' && Number(NG.built.data.squares.toFixed(2)) === 13.42, `${NG.built.status} ${NG.built.data?.status} ${NG.built.data?.squares}`);
+  await open(page, NG.sid); await page.getByTestId('screen-results').waitFor(); await settle(page);
+  check('before the rebuild the complete numbers are on screen', (await text(page)).includes('13.42 squares') && (await page.getByTestId('export').count()) === 1);
+  const rebuilt = await api.call('POST', `/api/capture/sessions/${NG.sid}/gable`, { json: { input: 'plan', plan: PLAN([], 40) } });
+  check('other tab: off-centre ridge rebuild is 201 provisional with no stored graph', rebuilt.status === 201 && rebuilt.data.status === 'provisional' && rebuilt.data.graphVersion == null, `${rebuilt.status} ${rebuilt.data?.status} v=${rebuilt.data?.graphVersion}`);
+  await page.getByTestId('vertex-S1').focus(); await page.keyboard.press('ArrowRight');
+  await page.getByTestId('save-moves').click();
+  await page.getByTestId('screen-incomplete').waitFor(); await settle(page);
+  const noComputed = async () => {
+    const panel = (await page.getByTestId('refs-panel').count()) ? await page.getByTestId('refs-panel').innerText() : '';
+    const bare = (await text(page)).replace(panel, '').replace('(919) 977-4074', '');
+    const leaked = /sq\s*ft/i.test(bare) || /squares/i.test(bare) || /Linear feet/i.test(bare) || /\d+'\s*\d+"/.test(bare) || /\d[\d,.]*\s+ft\b/.test(bare)
+      || bare.includes('13.42') || bare.includes('670.8') || bare.includes('1,341.6') || bare.includes('1341.6');
+    return { bare, leaked, numbers: await page.getByTestId('numbers').count(), planes: await page.getByTestId('plane-south').count() + await page.getByTestId('plane-north').count(), exp: await page.getByTestId('export').count() };
+  };
+  for (const w of [320, 360, 390]) {
+    await page.setViewportSize({ width: w, height: { 390: 844, 360: 740, 320: 568 }[w] }); await page.waitForTimeout(150);
+    const g = await noComputed();
+    check(`real 409 gable_provisional_no_geometry at ${w}: Incomplete with the reason, no area/squares/LF/edge labels, Export hidden`,
+      (await text(page)).includes('Incomplete — this roof is not measured yet')
+      && ((await text(page)).includes('The ridge is not centered') || (await text(page)).includes('This tool measures a simple gable only'))
+      && !g.leaked && g.numbers === 0 && g.planes === 0 && g.exp === 0, `leaked=${g.leaked} numbers=${g.numbers} planes=${g.planes} export=${g.exp} :: ${g.bare.slice(0, 280)}`);
+    await shot(page, `15-409-no-geometry-cleared-${w}.png`);
+  }
+
   const REF = {
     references_invalid: 'Check the number, the method, and the edge, then save again.', reference_value_missing: 'Enter a measured length or pitch greater than zero.',
     reference_too_large: 'That number is too large.', references_duplicate_role: 'That kind of measurement was already entered.', references_same_edge: 'The second measured length must be a different edge than the first.',
@@ -484,16 +512,19 @@ try {
   await page.getByTestId('undo').click();
   check('after submit: saved undo still works', (await page.waitForResponse(r => r.request().method() === 'PATCH')).status() === 200);
   await settle(page);
-  // 409 session_closed on a gable edit (session status `complete`) is a whole-session stop
+  // session status `complete`: open read-only (INFO-2). Results stay; Save, Measure and vertex editing are hidden.
   const Closed = await newSession({ plan: PLAN() });
   const closedSql = pg.psql('capture_dev', `UPDATE capture.capture_sessions SET status = 'complete' WHERE id = '${Closed.sid}' RETURNING status`);
   check('setup: session status set to complete (not capturing/submitted/manual_review)', closedSql.trim() === 'complete', closedSql);
   await open(page, Closed.sid); await page.getByTestId('screen-results').waitFor(); await settle(page);
-  await page.getByTestId('vertex-S1').focus(); await page.keyboard.press('ArrowLeft');
-  await page.getByTestId('save-moves').click();
-  await page.getByTestId('stop-session_closed').waitFor();
   t = await text(page);
-  check('PATCH 409 session_closed (status complete): full-page "This session cannot be edited.", no numbers', t.includes('This session cannot be edited.') && (await page.getByTestId('numbers').count()) === 0 && !t.includes('sq ft'));
+  check('status complete: results stay on screen, not a stop screen', (await page.getByTestId('stop-session_closed').count()) === 0 && (await page.getByTestId('screen-results').count()) === 1 && t.includes('Gable measurement') && t.includes('squares'));
+  check('status complete: "This session cannot be edited." is a calm inline note', (await page.getByTestId('session-readonly').innerText()) === 'This session cannot be edited.' && (await page.getByTestId('session-readonly').getAttribute('role')) === 'status');
+  check('status complete: Save, Measure and vertex editing are hidden (no drag, nudge, or loupe handles)',
+    (await page.getByTestId('save-moves').count()) === 0 && (await page.getByTestId('measure').count()) === 0
+    && (await page.getByTestId('nudge-panel').count()) === 0 && (await page.locator('[data-vertex]').count()) === 0
+    && (await page.getByTestId('undo').count()) === 0);
+  for (const w of [320, 360, 390]) { await page.setViewportSize({ width: w, height: { 390: 844, 360: 740, 320: 568 }[w] }); await page.waitForTimeout(150); await shot(page, `16-complete-readonly-${w}.png`); }
 
   // ======================================================= G. worker 503 (real) and network failure
   console.log('# G. 503 and offline');

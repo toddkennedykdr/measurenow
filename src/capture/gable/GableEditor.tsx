@@ -316,7 +316,12 @@ export default function GableEditor({ sessionId }: { sessionId: string }) {
     if (!(err instanceof GableApiError)) { setFault({ kind: 'unknown', retry }); return; }
     if (err.status === 503) { setFault({ kind: 'unavailable', retry }); return; }
     if (err.status >= 500) { setFault({ kind: 'unknown', retry }); return; }
-    if (err.code === 'session_not_found' || err.code === 'session_withdrawn' || (err.code === 'consent_required' && where !== 'refs') || (err.code === 'session_closed' && where !== 'refs')) {
+    if (err.code === 'session_closed' && where !== 'refs') {
+      // status `complete`: keep the results in view, read-only, with the calm note (not a stop screen)
+      setSession(s => s ? { ...s, status: 'complete' } : { id: sessionId, status: 'complete', references: [] });
+      return;
+    }
+    if (err.code === 'session_not_found' || err.code === 'session_withdrawn' || (err.code === 'consent_required' && where !== 'refs')) {
       setStop(err.code); return;
     }
     if (where === 'refs' && err.code === 'session_closed') {
@@ -409,6 +414,14 @@ export default function GableEditor({ sessionId }: { sessionId: string }) {
         for (const k of Object.keys(m)) if (report?.vertices?.[k]) baseXyz[k] = report.vertices[k].xyz;
         setConflict({ currentVersion: typeof e.body?.currentVersion === 'number' ? e.body.currentVersion : null, baseVersion, moves: m, baseXyz, reloaded: false, changes: [] });
         setMoves({}); setPast([]); setFuture([]);
+        return;
+      }
+      if (e instanceof GableApiError && e.status === 409 && e.code === 'gable_provisional_no_geometry') {
+        // drop the stale complete numbers immediately (same gate as the conflict path), then load the current Incomplete result
+        setReport(r => r ? { ...r, status: 'provisional' } : r);
+        setMoves({}); setPast([]); setFuture([]); setSelected(null);
+        try { applyReport(await getGable(sessionId)); }
+        catch (e2) { fail(e2, 'load', () => void load()); }
         return;
       }
       fail(e, 'edit', () => void save(m, baseVersion, reason));
@@ -518,6 +531,7 @@ export default function GableEditor({ sessionId }: { sessionId: string }) {
   };
 
   // ---------------------------------------------------------------- render
+  const readOnly = session?.status === 'complete';
   const complete = report?.status === 'complete';
   const showNumbers = !!report && complete && !busy && !fault && !conflict;
   const codes = report ? [...report.blocking, ...report.warnings].map(codeOf) : [];
@@ -530,9 +544,9 @@ export default function GableEditor({ sessionId }: { sessionId: string }) {
   // one primary action in the sticky bottom bar (§13); everything else sits in the page so the bar never hides content
   const primary = stop ? null
     : view === 'empty' ? <button type="button" className="gab-btn gab-btn--primary" onClick={() => setView('trace')} data-testid="trace-plan">{BTN.tracePlan}</button>
-    : view === 'trace' || (view === 'report' && !complete) ? <button type="button" className="gab-btn gab-btn--primary" disabled={busy} onClick={() => void measure()} data-testid="measure">{BTN.measure}</button>
+    : view === 'trace' || (view === 'report' && !complete && !readOnly) ? <button type="button" className="gab-btn gab-btn--primary" disabled={busy} onClick={() => void measure()} data-testid="measure">{BTN.measure}</button>
     : null;
-  const undoRow = (view === 'trace' || view === 'report') && !stop && (
+  const undoRow = (view === 'trace' || view === 'report') && !stop && !readOnly && (
     <div className="gab-row" data-testid="undo-row">
       <button type="button" className="gab-btn" disabled={!canUndo} onClick={undo} data-testid="undo">{BTN.undo}</button>
       <button type="button" className="gab-btn" disabled={!future.length} onClick={redo} data-testid="redo">{BTN.redo}</button>
@@ -540,10 +554,10 @@ export default function GableEditor({ sessionId }: { sessionId: string }) {
   );
   const moreActions = view === 'report' && !stop && (
     <div className="gab-row gab-row--wrap" data-testid="more-actions">
-      {complete && !fault && !conflict && <a className="gab-btn" href={exportUrl(sessionId)} download={`gable-${sessionId}.json`} data-testid="export">{BTN.exportJson}</a>}
-      {!refsLocked && <button type="button" className="gab-btn" onClick={() => { setRef(r => ({ ...r, editing: true })); refsBox.current?.scrollIntoView({ block: 'start' }); }} data-testid="add-measurement">{BTN.addMeasurement}</button>}
-      <button type="button" className="gab-btn" onClick={() => setView('trace')} data-testid="trace-plan">{BTN.tracePlan}</button>
-      {complete && <button type="button" className="gab-btn" disabled={busy} onClick={() => void measure()} data-testid="measure">{BTN.measure}</button>}
+      {complete && !fault && !conflict && !busy && <a className="gab-btn" href={exportUrl(sessionId)} download={`gable-${sessionId}.json`} data-testid="export">{BTN.exportJson}</a>}
+      {!refsLocked && !readOnly && <button type="button" className="gab-btn" onClick={() => { setRef(r => ({ ...r, editing: true })); refsBox.current?.scrollIntoView({ block: 'start' }); }} data-testid="add-measurement">{BTN.addMeasurement}</button>}
+      {!readOnly && <button type="button" className="gab-btn" onClick={() => setView('trace')} data-testid="trace-plan">{BTN.tracePlan}</button>}
+      {complete && !readOnly && <button type="button" className="gab-btn" disabled={busy} onClick={() => void measure()} data-testid="measure">{BTN.measure}</button>}
     </div>
   );
 
@@ -636,7 +650,7 @@ export default function GableEditor({ sessionId }: { sessionId: string }) {
     </section>
   );
 
-  const vertexControls = selected && positions[selected] && hasGraph && !conflict && (
+  const vertexControls = selected && positions[selected] && hasGraph && !conflict && !readOnly && (
     <section className="gab-panel" data-testid="nudge-panel">
       <p className="cap-p gab-strong">{LABEL.selected}: {selected}</p>
       <div className="gab-nudge" role="group" aria-label={VERTEX_SR[selected]}>
@@ -707,6 +721,7 @@ export default function GableEditor({ sessionId }: { sessionId: string }) {
   const reportView = report && (
     <section className="cap-screen" data-testid={complete ? 'screen-results' : 'screen-incomplete'}>
       <h1 className="cap-h1">{complete ? TITLE.results : TITLE.incomplete}</h1>
+      {readOnly && <p className="gab-quiet" role="status" data-testid="session-readonly">{STOP_4XX.session_closed.message}</p>}
       {banner && !conflict && !fault && (
         <div className="gab-banner" role="alert" data-testid="warning-banner">
           <p className="cap-p gab-strong"><span aria-hidden="true">! </span>{TITLE.warning}</p>
@@ -728,7 +743,7 @@ export default function GableEditor({ sessionId }: { sessionId: string }) {
       )}
       {conflictPanel}
       {hasGraph ? (
-        <Sketch report={report} positions={positions} showNumbers={showNumbers} movedLocal={movedLocal} selected={selected} editable={!conflict}
+        <Sketch report={report} positions={positions} showNumbers={showNumbers} movedLocal={movedLocal} selected={selected} editable={!conflict && !readOnly}
           onSelect={v => setSelected(v)} onDragStart={remember} onDrag={(v, xyz) => setMoves(m => ({ ...m, [v]: xyz }))}
           onDragEnd={(v, moved) => {
             if (!moved || report.graphVersion == null) return;
