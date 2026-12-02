@@ -2,6 +2,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { BrandLogo } from './BrandLogo';
 import { isFramedWindow, quotePageChrome } from '../quoteChrome';
+import { CaptureNavLink } from '../capture/useCaptureEnabled';
 
 export function NavBar() {
   const location = useLocation();
@@ -35,6 +36,7 @@ export function NavBar() {
             {item('/', 'Dashboard', path === '/')}
             {item('/quote', 'Quote', path === '/quote')}
             {item('/inspect', 'Inspect', path === '/inspect')}
+            <CaptureNavLink active={path === '/capture'} />
             {user.role === 'admin' && item('/admin/users', 'Users', path.startsWith('/admin/users'))}
             {user.role === 'admin' && item('/admin/invites', 'Invites', path.startsWith('/admin/invites'))}
             {user.role === 'admin' && item('/admin/orders', 'Orders', path.startsWith('/admin/orders'))}
