@@ -1,4 +1,4 @@
-"""The fast test modules must not leak open files (Tester INFO-4).
+"""The fast test modules must not leak open files (review INFO-4).
 
 Python reports a leaked file only when the object is garbage collected, and then only prints
 "Exception ignored" without failing the test. So run those modules in a child interpreter in

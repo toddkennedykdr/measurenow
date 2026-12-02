@@ -1,5 +1,5 @@
 // MN-04 staff-facing copy, verbatim from /workspace/mn-p1/design/MN-04-capture-ux-spec.md (v0.2, sha256 e7c3a37a...).
-// Consent and retention wording is a PROPOSAL FOR TODD and must not go to real customers until he approves the exact text.
+// Consent and retention wording is a proposal and must not go to real customers until owner approval of the exact text.
 // Copy rules (see the spec): the full company name every time, no reassurance slogans, no solar, no prices, no "free". The client copy test enforces them.
 
 export const HELP_PHONE_TEXT = '(919) 977-4074';

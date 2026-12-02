@@ -109,7 +109,7 @@ try {
   check('storage round-trips bytes and rejects traversal keys', (await st.get(goodKey)).toString() === 'abc'
     && await st.get('captures/dev/2026/../../../etc/passwd').then(() => false, () => true)
     && await st.put('../escape.jpg', Buffer.from('x')).then(() => false, () => true));
-  // ---- LocalFsStorage never follows a symlink planted under its root (Tester LOW-3)
+  // ---- LocalFsStorage never follows a symlink planted under its root (review LOW-3)
   {
     const U = (n) => `${n}${'0'.repeat(8)}-0000-0000-0000-000000000000`.slice(0, 36);
     const outside = path.join(work, 'sym-outside'); fs.mkdirSync(outside, { recursive: true });

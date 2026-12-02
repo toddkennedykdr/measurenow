@@ -82,7 +82,7 @@ class Validation(unittest.TestCase):
             measure(g)
 
     def test_validate_checks_planarity_and_honours_planar_tol(self):
-        # Tester INFO-1: validate() used to ignore planar_tol and skip the planarity check.
+        # Review INFO-1: validate() used to ignore planar_tol and skip the planarity check.
         g, _ = syn.gable(40, 24, 6)
         self.assertEqual(validate(g), [])
         g.move_vertex("S0", (0, 0, 3))  # lifts one eave corner off the south facet plane

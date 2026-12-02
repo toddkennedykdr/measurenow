@@ -55,5 +55,5 @@ A single app that replaces both Hover (~$2,100/mo) and Roofle (TBD/mo) subscript
 - If productized and sold to other roofing companies: potential revenue stream
 
 ## Owner
-Todd Kennedy — K&D Roofing
+Owner — K&D Roofing
 Built by: Stack (coding agent) under Jake Miller's direction

@@ -1,4 +1,4 @@
--- MN-03 follow-up / 0005: close the three LOWs from Tester's review of 6ae8b49.
+-- MN-03 follow-up / 0005: close the three LOWs from the review of 6ae8b49.
 --   LOW-A: consent could be cleared on a session that already has photos (UPDATE path).
 --   LOW-B: a photo could be UPDATEd (session_id + storage_key) onto a session without consent.
 --   LOW-C: TRUNCATE bypassed the append-only trigger on roof_edits (row triggers do not fire on TRUNCATE).

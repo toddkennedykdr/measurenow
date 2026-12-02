@@ -1,7 +1,7 @@
 -- MN-03 / 0001: capture sessions, roof class, consent, property-level split.
 -- Everything lives in its own Postgres schema "capture" so it cannot collide with
 -- the Node app's tables in "public". Nothing here references the app's tables.
--- Local/dev only until Todd and Tech approve a prod rollout (see README).
+-- Local/dev only until owner approval for a prod rollout (see README).
 
 -- (migrate.py creates the schema and capture.capture_schema_migrations before running this file.)
 

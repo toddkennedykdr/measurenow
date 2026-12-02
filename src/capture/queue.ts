@@ -14,7 +14,7 @@ export interface QueueItem {
   previewUrl: string;
 }
 
-/** How much this phone holds before sending: 24 photos or 250 MiB, whichever comes first (Tech ruling, MN-04 fixes). */
+/** How much this phone holds before sending: 24 photos or 250 MiB, whichever comes first (MN-04 review, the queue cap). */
 export const MAX_QUEUE_PHOTOS = 24;
 export const MAX_QUEUE_BYTES = 250 * 1024 * 1024;
 export type QueueFullReason = 'count' | 'bytes';

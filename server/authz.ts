@@ -139,7 +139,7 @@ export function parseResetHours(raw: string): number | null {
   return hours;
 }
 
-/** Minting is limited to Todd unless the operator passes an explicit flag. */
+/** Minting is limited to the seeded admin username unless the operator passes an explicit flag. */
 export function mintResetUserAllowed(username: string, allowOther: boolean): boolean {
   return username === 'Todd' || allowOther === true;
 }

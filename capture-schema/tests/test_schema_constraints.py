@@ -454,7 +454,7 @@ CLEAR_CONSENT = ("UPDATE capture.capture_sessions SET status='draft', consent_gi
 
 
 class ConsentUpdateGuards(unittest.TestCase):
-    """Tester LOW-A and LOW-B (0005): consent holes on UPDATE paths."""
+    """Review LOW-A and LOW-B (0005): consent holes on UPDATE paths."""
 
     def test_low_a_consent_cannot_be_cleared_while_photos_exist(self):
         sid = session()
@@ -521,7 +521,7 @@ class ConsentUpdateGuards(unittest.TestCase):
 
 
 class TruncateGuard(unittest.TestCase):
-    """Tester LOW-C (0005): TRUNCATE must not wipe the provenance log."""
+    """Review LOW-C (0005): TRUNCATE must not wipe the provenance log."""
 
     def setUp(self):
         self.sid = session()

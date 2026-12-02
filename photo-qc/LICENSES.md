@@ -24,7 +24,7 @@ Standard library only otherwise (`json`, `io`, `dataclasses`, `time`, `unittest`
 - **SuperPoint / SuperGlue / LightGlue weights, Ultralytics (AGPL):** flagged in doc 02; not used.
 - **`pillow-heif` / libheif (LGPL):** not added. See "HEIC" in the README: HEIC originals are a deferred item.
 
-## Notes for counsel / Tech (not blockers)
+## Notes for counsel / review (not blockers)
 - The numpy and scipy wheels bundle OpenBLAS (BSD-3) and, for scipy, `libgfortran` (GPL-3.0 **with the GCC Runtime Library Exception**) and
   `libquadmath` (LGPL-2.1). This is how every standard scipy wheel ships and is accepted for commercial use under the runtime exception / dynamic
   linking; it is recorded here so it is a known item, not a surprise. If it is ever a problem, replace scikit-image's ORB with a small numpy

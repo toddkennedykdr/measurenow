@@ -16,7 +16,7 @@ statements, and there is no `drizzle/` folder, no `readdir`/glob of `.sql` anywh
 reads this directory. I used a separate top-level directory so that it can never be picked up by startup,
 by a future glob such as `server/db/migrations/*.sql`, or by `npm run build`/Railway (the Node build
 only compiles `src/` and `server/`). Applying these migrations is a manual, explicit step done by `migrate.py`
-(local databases only) until Tech and Todd approve a production rollout, at which point the SQL can be
+(local databases only) until owner approval for a production rollout, at which point the SQL can be
 moved or ported into whatever runner MN-06 chooses.
 
 Everything is created inside a dedicated Postgres schema `capture`, so it cannot collide with the app's
@@ -55,7 +55,7 @@ shot numbering, FK RESTRICT/CASCADE behavior, same-session photo tags, unique li
 | 0002 | photos_exif_quality | `photos`, `photo_exif`, `photo_quality_checks`, `recapture_requests`; enum `shot_kind`; consent-required trigger |
 | 0003 | roof_graphs_references | `roof_graph_versions` (MN-02 graph JSON), `reference_measurements` |
 | 0004 | manual_edit_provenance | `roof_edits` (append-only) |
-| 0005 | consent_update_and_truncate_guards | closes Tester LOW-A/B/C: consent trigger also covers UPDATE (photo moves; clearing or changing consent while photos exist), and a `BEFORE TRUNCATE` guard on `roof_edits` |
+| 0005 | consent_update_and_truncate_guards | closes review LOW-A/B/C: consent trigger also covers UPDATE (photo moves; clearing or changing consent while photos exist), and a `BEFORE TRUNCATE` guard on `roof_edits` |
 | 0006 | photo_qc_overrides | MN-04: `photo_qc_overrides`, the record of "Use this photo anyway" (who, when, which checks had failed); `UNIQUE (photo_id, id)` on `photo_quality_checks` |
 | 0007 | photo_qc_overrides_append_only | LOW-1 at 3ff97c4: `photo_qc_overrides` refuses DELETE (row trigger) and TRUNCATE (statement trigger, also via CASCADE). Foreign keys are ON DELETE RESTRICT on purpose, like `roof_edits`; a future purge job gets its own approved path and is not built now |
 | 0008 | roof_trace_sets | MN-06: the inspector's traces (plan units or photo pixels, tagged by edge class) behind each manual gable build, with status, missing inputs and the outcome; append-only (UPDATE, DELETE, TRUNCATE refused); a PROVISIONAL row never points at a graph version |
@@ -100,7 +100,7 @@ Also: `capture_mode`, `capture_device_model`, capped `capture_conditions` JSON, 
 It does not change the quality-check row, and it does not decide whether an overridden photo may support a final report (MN-04 Q10 is open).
 
 ### Object storage key layout (design)
-One private S3-compatible bucket per environment (name stored per photo, e.g. `measurenow-captures`; needs Todd's approval as a new paid resource, see doc 02).
+One private S3-compatible bucket per environment (name stored per photo, e.g. `measurenow-captures`; needs owner approval as a new paid resource, see doc 02).
 ```
 captures/{env}/{yyyy}/{session_uuid}/orig/{photo_uuid}.{jpg|jpeg|heic|heif}      original upload, immutable, never edited
 captures/{env}/{yyyy}/{session_uuid}/derived/{photo_uuid}/{kind}.{ext}            thumbnails, SfM inputs (future, not in this schema)
@@ -128,12 +128,12 @@ Test seed data uses only synthetic ids such as `user:1001`.
 - Edge/vertex ids inside the JSON graph are soft references (the graph is a JSON snapshot). Whether a tagged edge exists in a given graph version is checked in the app with MN-02 `validate()`, not by an FK.
 
 ## Retention and consent notes
-These are **proposals for Todd's decision**, not enforced by the schema beyond the columns that support them:
-1. Consent comes first: no photos are accepted without recorded consent (timestamp, source, wording version). The consent wording itself is still to be approved by Todd (README open question 4).
-2. Photos and EXIF GPS locate a customer's home: treat as personal data. Restrict bucket and DB access to the capture API and the Tester's evaluation role; keep GPS out of any export or report.
+These are **proposals for owner decision**, not enforced by the schema beyond the columns that support them:
+1. Consent comes first: no photos are accepted without recorded consent (timestamp, source, wording version). The consent wording itself is still awaiting owner approval (README open question 4).
+2. Photos and EXIF GPS locate a customer's home: treat as personal data. Restrict bucket and DB access to the capture API and the review evaluation role; keep GPS out of any export or report.
 3. Proposed retention (needs a decision): keep originals for the life of the pilot plus a fixed window, e.g. 24 months after the session; then delete objects, set `photos.purged_at`, and keep the hash and metadata so evaluation results stay reproducible. Not decided.
 4. Withdrawal: set `consent_withdrawn_at` and status `withdrawn` (new photos blocked). A purge job then deletes the objects and EXIF rows (raw EXIF and GPS), sets `purged_at`, and removes the session from any dataset registry export. Because `roof_edits` is append-only, a hard purge of a session needs a deliberate admin step (disable the triggers in a maintenance transaction as a superuser); that is intentional friction.
-5. Held-out integrity: `dataset_split` is per property and the trigger refuses a property in two splits. Held-out photos never train anything; the Tester holds the split keys (doc 06).
+5. Held-out integrity: `dataset_split` is per property and the trigger refuses a property in two splits. Held-out photos never train anything; review holds the split keys (doc 06).
 6. Homeowner-supplied photos, if ever allowed, are `capture_mode='homeowner_ground'` and ground-level only; drone captures need the Part 107 rules in doc 04.
 7. No address, name, phone or email is stored in these tables. The property id is a salted hash; actors are opaque refs.
 
@@ -141,4 +141,4 @@ These are **proposals for Todd's decision**, not enforced by the schema beyond t
 - No wiring: no server routes, no `initDb` change, no ORM (drizzle) schema, no upload endpoint, no presigned URL code, no bucket creation. (MN-06 and MN-04 will consume this.)
 - No SQLite variant: Postgres is the app's database, and the tests use a real Postgres.
 - Cross-table "verified requires a primary scale reference" rule is app-layer (MN-10).
-- Retention numbers and the consent wording await Todd. No production migration, no real data.
+- Retention numbers and the consent wording await owner approval. No production migration, no real data.

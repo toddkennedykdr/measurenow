@@ -188,7 +188,7 @@ try {
   await page.getByTestId('result-fail').waitFor({ timeout: 30000 });
   check('a blurry photo shows the retake sheet with a plain reason', /blur/i.test(await page.getByTestId('result-fail').innerText()) || (await page.locator('[data-reason]').count()) > 0);
   await shot('03-retake-sheet-v2-390.png');
-  await page.getByTestId('use-anyway').click();           // Tech Q10: "use anyway" exists on a fail; the shot is listed for retake at the end
+  await page.getByTestId('use-anyway').click();           // Q10: "use anyway" exists on a fail; the shot is listed for retake at the end
   let sawOverlap = false;
   // walk_4 no longer overlaps the blurry stand-in for photo 3: the sheet says so, and we carry on ("use anyway"), as a tired inspector might
   for (const [n, name] of [[4, 'walk_4.jpg'], [5, 'walk_5.jpg'], [6, 'walk_6.jpg'], [7, 'walk_7.jpg'], [8, 'walk_8.jpg']]) {
