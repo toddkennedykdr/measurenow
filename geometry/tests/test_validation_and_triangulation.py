@@ -81,6 +81,36 @@ class Validation(unittest.TestCase):
         with self.assertRaises(GeometryError):
             measure(g)
 
+    def test_validate_checks_planarity_and_honours_planar_tol(self):
+        # Tester INFO-1: validate() used to ignore planar_tol and skip the planarity check.
+        g, _ = syn.gable(40, 24, 6)
+        self.assertEqual(validate(g), [])
+        g.move_vertex("S0", (0, 0, 3))  # lifts one eave corner off the south facet plane
+        issues = validate(g)
+        self.assertEqual([i.code for i in issues if i.level == "error"], ["non_planar"])
+        self.assertIn("south", issues[0].message)
+        # a loose tolerance accepts the same deviation; a tight one still rejects a small one
+        self.assertEqual(validate(g, planar_tol=5.0), [])
+        h, _ = syn.gable(40, 24, 6)
+        h.move_vertex("S0", (0, 0, 0.05))
+        self.assertEqual([i.code for i in validate(h, planar_tol=0.01)], ["non_planar"])
+        self.assertEqual(validate(h, planar_tol=0.1), [])
+        # measure() reports it exactly once and agrees with validate()
+        m = measure(h, strict=False, planar_tol=0.01)
+        self.assertEqual([i.code for i in m.issues], ["non_planar"])
+        with self.assertRaises(GeometryError):
+            measure(h, planar_tol=0.01)
+        self.assertGreater(measure(h, planar_tol=0.1).total_area, 0)
+
+    def test_validate_flags_vertical_facet(self):
+        g = RoofGraph()
+        for k, v in {"a": (0, 0, 0), "b": (4, 0, 0), "c": (4, 0, 3), "d": (0, 0, 3)}.items():
+            g.add_vertex(k, v)
+        for a, b in [("a", "b"), ("b", "c"), ("c", "d"), ("d", "a")]:
+            g.add_edge(a, b, "flashing")
+        g.add_facet("wall", ["a", "b", "c", "d"])
+        self.assertEqual([i.code for i in validate(g)], ["vertical_facet"])
+
     def test_empty_graph(self):
         with self.assertRaises(GeometryError):
             measure(RoofGraph())

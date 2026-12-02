@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Sequence
 
 from . import vec
 from .errors import GeometryError
@@ -83,8 +83,26 @@ def facet_pitch(normal: vec.Vec3) -> Optional[float]:
     return 12.0 * math.hypot(normal[0], normal[1]) / abs(normal[2])
 
 
+def planarity_deviation(points: Sequence[vec.Vec3]) -> Optional[float]:
+    """Max distance of the points from the facet's best (Newell) plane through the
+    centroid. None when the polygon has no defined normal (zero area)."""
+    normal = newell_vector(points)
+    if vec.norm(normal) == 0.0:
+        return None
+    un = vec.unit(normal)
+    centroid = tuple(sum(p[i] for p in points) / len(points) for i in range(3))
+    return max(abs(vec.dot(vec.sub(p, centroid), un)) for p in points)
+
+
 def validate(graph: RoofGraph, planar_tol: float = DEFAULT_PLANAR_TOL) -> List[Issue]:
-    """Structural and planarity checks. Errors make the totals untrustworthy."""
+    """Structural, planarity and vertical-facet checks.
+
+    Errors make the totals untrustworthy. A facet whose vertices deviate more than
+    `planar_tol` (length units) from its best-fit plane is a `non_planar` error; a
+    vertical facet (pitch undefined) is a `vertical_facet` error. Degenerate or
+    self-intersecting outlines are reported by measure() (`bad_facet`), which needs
+    the triangulation.
+    """
     issues: List[Issue] = []
     if not graph.facets:
         issues.append(Issue("error", "no_facets", "roof has no facets"))
@@ -113,6 +131,17 @@ def validate(graph: RoofGraph, planar_tol: float = DEFAULT_PLANAR_TOL) -> List[I
         if graph.edge_length(e) == 0.0:
             issues.append(Issue("error", "zero_length_edge",
                                 f"edge {key[0]}-{key[1]} has zero length"))
+    for f in graph.facets:
+        pts = graph.facet_points(f.id)
+        dev = planarity_deviation(pts)
+        if dev is None:
+            continue
+        if dev > planar_tol:
+            issues.append(Issue("error", "non_planar",
+                                f"facet {f.id} deviates {dev:.4f} from a plane (tol {planar_tol})"))
+        if facet_pitch(newell_vector(pts)) is None:
+            issues.append(Issue("error", "vertical_facet",
+                                f"facet {f.id} is vertical; pitch undefined"))
     return issues
 
 
@@ -135,17 +164,9 @@ def measure(graph: RoofGraph, strict: bool = True,
             continue
         area = sum(triangle_area(pts[i], pts[j], pts[k]) for i, j, k in tris)
         normal = newell_vector(pts)
-        nlen = vec.norm(normal)
         un = vec.unit(normal)
-        centroid = tuple(sum(p[i] for p in pts) / len(pts) for i in range(3))
-        dev = max(abs(vec.dot(vec.sub(p, centroid), un)) for p in pts)
-        if dev > planar_tol:
-            issues.append(Issue("error", "non_planar",
-                                f"facet {f.id} deviates {dev:.4f} from a plane (tol {planar_tol})"))
+        dev = planarity_deviation(pts) or 0.0
         pitch = facet_pitch(normal)
-        if pitch is None:
-            issues.append(Issue("error", "vertical_facet",
-                                f"facet {f.id} is vertical; pitch undefined"))
         deg = None if pitch is None else math.degrees(math.atan(pitch / 12.0))
         fm[f.id] = FacetMeasure(f.id, area, area * abs(un[2]), pitch, deg, dev)
 
