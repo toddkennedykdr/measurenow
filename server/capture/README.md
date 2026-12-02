@@ -106,7 +106,9 @@ mis-linked folders, not against a hostile local root user.
 | `GET /sessions/:id/gable/export` | JSON export (`measurenow.gable-export.v1`): report, references, traces, all graph versions and edits. No address. |
 | `GET /sessions/:id/gable/sketch.svg` | Dimensioned plan-view sketch. Self-contained SVG, served with `default-src 'none'`. |
 
-The gable routes are owner (or admin) only, refuse withdrawn sessions, and also work after submission (office tracing).
+The gable routes are limited to the session creator or an admin (the same rule as `loadSession`; anyone else gets `404 session_not_found`), refuse withdrawn sessions, and also work after submission (office tracing).
+
+The inspector editor for these routes (MN-06 part 2, plan mode only) is part of the lazy capture chunk and opens at `/capture?session=<id>&view=gable`. It draws the sketch from the report's `sketch` JSON (never `sketch.svg`) and shows area, squares and per-plane numbers only when `status` is `complete`.
 
 ## Node calls the gable engine through a child process (MN-06)
 
