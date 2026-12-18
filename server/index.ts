@@ -1,6 +1,5 @@
 import express from 'express';
 import cors from 'cors';
-import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
 import session from 'express-session';
 import dotenv from 'dotenv';
@@ -11,6 +10,7 @@ import { reportsRouter } from './routes/reports';
 import { jnRouter, warnIfJobNimbusUnconfigured } from './routes/jobnimbus';
 import { mountRoofRoutes } from './mountRoof';
 import { malformedJsonHandler } from './middleware/jsonError';
+import { quoteEmbedHeaders } from './quoteEmbedHeaders';
 
 dotenv.config();
 
@@ -23,7 +23,7 @@ const PORT = process.env.PORT || 3001;
 // so per-IP rate limits see the visitor, not the proxy.
 app.set('trust proxy', 1);
 
-app.use(helmet({ contentSecurityPolicy: false }));
+app.use(quoteEmbedHeaders);
 app.use(cors({ credentials: true, origin: true }));
 app.use(express.json({ limit: '10mb' }));
 app.use(malformedJsonHandler);
@@ -76,6 +76,20 @@ async function start() {
     console.log(`MeasureNow server running on port ${PORT}`);
   });
 }
-start().catch(err => { console.error('Failed to start:', err); process.exit(1); });
+
+// npm start and tsx server/index.ts listen here. Importing the app must not
+// open Postgres or bind a port.
+function isServerEntrypoint(): boolean {
+  const entry = process.argv[1];
+  if (!entry) return false;
+  const resolved = path.resolve(entry);
+  if (resolved === __filename) return true;
+  return resolved.endsWith(`${path.sep}server${path.sep}index.ts`)
+    || resolved.endsWith(`${path.sep}dist-server${path.sep}index.js`);
+}
+
+if (isServerEntrypoint()) {
+  start().catch(err => { console.error('Failed to start:', err); process.exit(1); });
+}
 
 export default app;
