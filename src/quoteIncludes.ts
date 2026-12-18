@@ -26,11 +26,6 @@ export const QUOTE_INCLUDES: readonly QuoteIncludeItem[] = [
   { text: 'New ridge vent and new metal (Never Leak) pipe flashings' },
   { text: 'Haul off and dispose of all old material and magnet sweep property' },
   { text: 'GAF starter strip and matching ridge cap shingles' },
-  {
-    text: 'Financing is available',
-    href: 'https://projects.greensky.com/MerchantLoanApplication?apptype=short&merchant=81101872&dealerplan=2521&channel=External-Button-03',
-    linkText: 'Click here to apply',
-  },
 ];
 
 /** Plain-text credential. GAF brand rules: no logo file. */

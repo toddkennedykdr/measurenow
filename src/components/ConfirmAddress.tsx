@@ -1,9 +1,42 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { COPY, type MeasureProblem } from '../quoteCopy';
 import { postDocumentHeight } from '../quoteChrome';
 import { mapGestureHandling, mapsScriptUrl, prefersMobileMap } from '../lib/quoteMap';
 import { PinIcon } from './quoteIcons';
 import { CallSentence, PhoneLink, StepHeading } from './QuoteShell';
+
+type SatellitePanelProps = {
+  unavailable: boolean;
+  pinDragged: boolean;
+  measuring: boolean;
+  showSkeleton: boolean;
+  mapSlot?: ReactNode;
+};
+
+/** Map canvas, or the unavailable panel. The drag hint is only for a live map. */
+export function SatellitePanel({ unavailable, pinDragged, measuring, showSkeleton, mapSlot }: SatellitePanelProps) {
+  return (
+    <>
+      {unavailable ? (
+        <div className="kq-map kq-map--fallback" data-map-state="fallback">
+          <div className="kq-map__fallback">
+            <PinIcon variant="fallback" />
+            <p>{COPY.mapUnavailable}</p>
+          </div>
+        </div>
+      ) : (
+        <div className="kq-map" data-map-state="interactive">
+          {mapSlot}
+          {showSkeleton && <div className="kq-skeleton" aria-hidden="true" />}
+          {measuring && <div className="kq-map__overlay">{COPY.measuringOverlay}</div>}
+        </div>
+      )}
+      {!unavailable && (
+        <p className="kq-help" data-satellite-hint="drag">{pinDragged ? COPY.pinMoved : COPY.dragPin}</p>
+      )}
+    </>
+  );
+}
 
 declare global {
   interface Window {
@@ -177,21 +210,13 @@ export function ConfirmAddress({
 
       {showMap && (
         <>
-          {mapError ? (
-            <div className="kq-map kq-map--fallback">
-              <div className="kq-map__fallback">
-                <PinIcon />
-                <p>{COPY.mapUnavailable}</p>
-              </div>
-            </div>
-          ) : (
-            <div className="kq-map">
-              <div ref={mapRef} className="kq-map__canvas" />
-              {!mapReady && slow && <div className="kq-skeleton" aria-hidden="true" />}
-              {measuring && <div className="kq-map__overlay">{COPY.measuringOverlay}</div>}
-            </div>
-          )}
-          <p className="kq-help">{pinDragged ? COPY.pinMoved : COPY.dragPin}</p>
+          <SatellitePanel
+            unavailable={mapError}
+            pinDragged={pinDragged}
+            measuring={measuring}
+            showSkeleton={!mapReady && slow}
+            mapSlot={<div ref={mapRef} className="kq-map__canvas" />}
+          />
           {problem === 'network' && (
             <p className="kq-error" role="alert"><CallSentence before={COPY.networkBefore} /></p>
           )}

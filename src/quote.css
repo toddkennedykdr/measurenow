@@ -567,7 +567,6 @@ body.kq-standalone {
 }
 
 .kq-map__canvas,
-.kq-map__fallback,
 .kq-map__overlay,
 .kq-skeleton {
   position: absolute;
@@ -579,7 +578,41 @@ body.kq-standalone {
   height: 100%;
 }
 
-.kq-map__fallback,
+.kq-map__fallback {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 24px 20px;
+  text-align: center;
+  color: var(--kq-ink);
+  font-size: 15px;
+  line-height: 22px;
+  box-sizing: border-box;
+}
+
+.kq-map__fallback p {
+  margin: 0;
+  max-width: 280px;
+}
+
+.kq-map__pin {
+  display: block;
+  width: 32px;
+  height: 32px;
+  min-width: 32px;
+  min-height: 32px;
+  max-width: 32px;
+  max-height: 32px;
+  flex: 0 0 32px;
+  flex-shrink: 0;
+  position: static;
+  color: var(--kq-blue);
+}
+
 .kq-map__overlay {
   display: flex;
   flex-direction: column;
@@ -591,12 +624,6 @@ body.kq-standalone {
   color: var(--kq-ink);
   font-size: 15px;
   line-height: 22px;
-}
-
-.kq-map__fallback .kq-icon {
-  color: var(--kq-blue);
-  width: 28px;
-  height: 28px;
 }
 
 .kq-map__overlay {

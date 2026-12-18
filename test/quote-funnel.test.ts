@@ -9,6 +9,7 @@ import { MemoryRouter } from 'react-router-dom';
 import express from 'express';
 import session from 'express-session';
 import App from '../src/App';
+import { ConfirmAddress, SatellitePanel } from '../src/components/ConfirmAddress';
 import { QuoteGate, firstInvalidGateField } from '../src/components/QuoteGate';
 import { QuoteResult } from '../src/components/QuoteResult';
 import { mapGestureHandling, mapsScriptUrl } from '../src/lib/quoteMap';
@@ -314,6 +315,8 @@ describe('customer quote funnel', { concurrency: false }, () => {
     for (const file of CUSTOMER_FILES) {
       const source = stripComments(fs.readFileSync(path.join(root, file), 'utf8'));
       assert.deepEqual(bannedHits(source), [], file);
+      assert.equal(/financing/i.test(source), false, file);
+      assert.equal(/greensky/i.test(source), false, file);
     }
     const css = fs.readFileSync(path.join(root, 'src/quote.css'), 'utf8');
     const embed = css.match(/html\.kq-embed,\s*body\.kq-embed\s*\{[^}]+\}/);
@@ -322,6 +325,14 @@ describe('customer quote funnel', { concurrency: false }, () => {
     assert.match(embed[0], /overflow:\s*hidden/);
     assert.equal(/min-height:\s*100vh/.test(embed[0]), false);
     assert.equal(/min-height:\s*100vh/.test(css), false);
+    const fallbackRule = css.match(/\.kq-map__fallback\s*\{[^}]+\}/);
+    const pinRule = css.match(/\.kq-map__pin\s*\{[^}]+\}/);
+    assert.ok(fallbackRule);
+    assert.ok(pinRule);
+    assert.match(fallbackRule[0], /flex-direction:\s*column/);
+    assert.match(pinRule[0], /width:\s*32px/);
+    assert.match(pinRule[0], /height:\s*32px/);
+    assert.match(pinRule[0], /flex-shrink:\s*0/);
     assert.equal(mapsScriptUrl('abc').includes('places'), false);
     assert.equal(mapsScriptUrl('abc').includes('autocomplete'), false);
     assert.equal(mapGestureHandling(true), 'cooperative');
@@ -392,7 +403,39 @@ describe('customer quote funnel', { concurrency: false }, () => {
     assert.equal(result.includes('https://kanddroofingnc.com/contact'), true);
     assert.equal(result.includes('provisional'), false);
     assert.equal(result.includes('Call K') && result.includes(PHONE_DISPLAY), true);
+    assert.equal(/financing/i.test(result), false);
+    assert.equal(/greensky/i.test(result), false);
     assert.deepEqual(bannedHits(result), []);
+
+    const interactive = renderToStaticMarkup(createElement(ConfirmAddress, {
+      address: '123 Main St, Raleigh, NC',
+      lat: 35.78,
+      lng: -78.64,
+      measuring: false,
+      problem: '',
+      titleTag: 'h2',
+      onConfirm() {},
+      onEditAddress() {},
+      onTryAnother() {},
+    }));
+    assert.equal(interactive.includes('data-map-state="interactive"'), true);
+    assert.equal(interactive.includes(COPY.dragPin), true);
+    assert.equal(interactive.includes(COPY.mapUnavailable), false);
+
+    const fallback = renderToStaticMarkup(createElement(SatellitePanel, {
+      unavailable: true,
+      pinDragged: false,
+      measuring: false,
+      showSkeleton: false,
+    }));
+    assert.equal(fallback.includes('data-map-state="fallback"'), true);
+    assert.equal(fallback.includes('available right now'), true);
+    assert.equal(fallback.includes(COPY.dragPin), false);
+    assert.equal(fallback.includes('Pin moved'), false);
+    assert.equal(fallback.includes('width="32"'), true);
+    assert.equal(fallback.includes('height="32"'), true);
+    assert.equal(fallback.includes('kq-map__pin'), true);
+    assert.equal(fallback.includes('kq-map__fallback'), true);
   });
 
   it('posts height, answers ping, and reports a new lead only while framed', async () => {
