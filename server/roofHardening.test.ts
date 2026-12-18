@@ -198,9 +198,10 @@ describe('roof hardening', { concurrency: false }, () => {
         await res.arrayBuffer();
       }
       const fiveHundredth = await post('/api/roof/quote', quoteBody);
-      const quoted = await fiveHundredth.json() as { quote?: { lowEstimate?: number } };
+      const quoted = await fiveHundredth.json() as { quoteId?: string; quote?: unknown };
       assert.equal(fiveHundredth.status, 200);
-      assert.equal(typeof quoted.quote?.lowEstimate, 'number');
+      assert.equal(typeof quoted.quoteId, 'string');
+      assert.equal(quoted.quote, undefined);
       const fetchesAtCap = upstream;
       assert.equal(fetchesAtCap, 500);
 

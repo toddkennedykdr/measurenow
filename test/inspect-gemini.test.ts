@@ -219,7 +219,7 @@ after(() => {
 });
 
 describe('inspect photo analysis and address reports', { concurrency: false }, () => {
-  it('keeps the public quote response on roof data and quote only', async () => {
+  it('keeps prices and measurements off the public quote response', async () => {
     await withServer(async (base) => {
       const res = await fetch(`${base}/api/roof/quote`, {
         method: 'POST',
@@ -228,10 +228,12 @@ describe('inspect photo analysis and address reports', { concurrency: false }, (
       });
       const text = await res.text();
       assert.equal(res.status, 200);
-      const body = JSON.parse(text) as { quote: { lowEstimate: number }; roofData: { totalAreaSqFt: number } };
-      assert.deepEqual(Object.keys(body).sort(), ['lat', 'lng', 'quote', 'roofData']);
-      assert.equal(body.roofData.totalAreaSqFt, 1076);
-      assert.equal(typeof body.quote.lowEstimate, 'number');
+      const body = JSON.parse(text) as { quoteId: string };
+      assert.deepEqual(Object.keys(body).sort(), ['quoteId']);
+      assert.equal(typeof body.quoteId, 'string');
+      assert.equal(text.includes('lowEstimate'), false);
+      assert.equal(text.includes('hdzEstimate'), false);
+      assert.equal(text.includes('totalAreaSqFt'), false);
       assert.equal(geminiCalls.length, 0);
       assert.equal(outbound.some((url) => url.includes('anthropic.com')), false);
       assertSecretHidden(text);

@@ -1,149 +1,129 @@
-import { useState, type FormEvent } from 'react';
+import { useState } from 'react';
 import type { FullQuoteData } from '../types';
+import { postDocumentHeight } from '../quoteChrome';
+import { GAF_CONTRACTOR_ID, GAF_MASTER_ELITE_LABEL, QUOTE_INCLUDES, QUOTE_WARRANTY } from '../quoteIncludes';
+import { CONTACT_URL, COPY, PHONE_HREF } from '../quoteCopy';
+import { PinIcon } from './quoteIcons';
+import { StepHeading } from './QuoteShell';
+import { TrustBar } from './TrustBar';
 
 interface Props {
   data: FullQuoteData;
-  onLeadSubmitted: (name: string) => void;
+  titleTag: 'h1' | 'h2';
+  onStartOver: () => void;
 }
 
-export function QuoteResult({ data, onLeadSubmitted }: Props) {
-  const [name, setName] = useState('');
-  const [email, setEmail] = useState('');
-  const [phone, setPhone] = useState('');
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
+type Tier = 'hdz' | 'uhdz';
 
+function formatUsd(amount: number): string {
+  return amount.toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
+}
+
+function TierCard({ tier, price }: { tier: Tier; price: number }) {
+  const upgrade = tier === 'uhdz';
+  const photo = upgrade
+    ? { src: '/images/gaf-timberline-uhdz.webp', alt: COPY.uhdzAlt }
+    : { src: '/images/gaf-timberline-hdz.webp', alt: COPY.hdzAlt };
+  return (
+    <article className={upgrade ? 'kq-tier kq-tier--upgrade' : 'kq-tier'}>
+      <img
+        className="kq-tier__photo"
+        src={photo.src}
+        alt={photo.alt}
+        width={800}
+        height={315}
+        onLoad={() => postDocumentHeight()}
+      />
+      <div className="kq-tier__body">
+        {upgrade && <span className="kq-badge">{COPY.upgrade}</span>}
+        <h3 className="kq-tier__name">{upgrade ? COPY.uhdzName : COPY.hdzName}</h3>
+        <p className="kq-price">{formatUsd(price)}</p>
+        <p className="kq-price-caption">{COPY.priceCaption}</p>
+        <p className="kq-warranty">
+          <strong>{QUOTE_WARRANTY.label} </strong>
+          {QUOTE_WARRANTY.goldenPledge[tier]}
+        </p>
+        <p className="kq-warranty">{QUOTE_WARRANTY.algae[tier]}</p>
+        <p className="kq-warranty">{QUOTE_WARRANTY.wind}</p>
+      </div>
+    </article>
+  );
+}
+
+export function QuoteResult({ data, titleTag, onStartOver }: Props) {
+  const [includesOpen, setIncludesOpen] = useState(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
+    return window.matchMedia('(min-width: 640px)').matches;
+  });
   const { quote, roofData, address } = data;
 
-  const formatPrice = (n: number) =>
-    n.toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
-
-  const handleSubmit = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!name.trim() || !email.trim() || !phone.trim()) {
-      setError('Please fill in all fields.');
-      return;
-    }
-
-    setLoading(true);
-    setError('');
-
-    try {
-      const res = await fetch('/api/lead/capture', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          name: name.trim(),
-          email: email.trim(),
-          phone: phone.trim(),
-          address,
-          quoteLow: quote.lowEstimate,
-          quoteHigh: quote.highEstimate,
-          roofSqFt: roofData.totalAreaSqFt,
-          roofSquares: quote.roofSquares,
-          avgPitchDegrees: quote.avgPitchDegrees,
-          pitchOver12: quote.pitchOver12,
-        }),
-      });
-
-      const result = await res.json();
-      if (!res.ok) {
-        setError(result.error || 'Something went wrong.');
-        return;
-      }
-
-      onLeadSubmitted(name.trim());
-    } catch {
-      setError('Network error. Please try again.');
-    } finally {
-      setLoading(false);
-    }
-  };
-
   return (
-    <div className="card">
-      <div className="quote-result">
-        <p className="quote-result__address">📍 {address}</p>
-
-        <div className="quote-result__price">
-          {formatPrice(quote.lowEstimate)} – {formatPrice(quote.highEstimate)}
+    <>
+      <StepHeading as={titleTag}>{COPY.step4Title}</StepHeading>
+      <p className="kq-address-line">
+        <PinIcon />
+        <span>{address}</span>
+      </p>
+      <div className="kq-stats" role="group" aria-label={COPY.preliminaryMeasure}>
+        <div className="kq-stat">
+          <span className="kq-stat__label">{COPY.areaLabel}</span>
+          <span className="kq-stat__value">{roofData.totalAreaSqFt.toLocaleString()}</span>
+          <span className="kq-stat__unit">{COPY.areaUnit}</span>
         </div>
-        <p className="quote-result__price-label">Estimated roof replacement cost</p>
-
-        <div className="quote-stats">
-          <div className="quote-stat">
-            <span className="quote-stat__value">{roofData.totalAreaSqFt.toLocaleString()}</span>
-            <span className="quote-stat__label">Sq Ft</span>
-          </div>
-          <div className="quote-stat">
-            <span className="quote-stat__value">{quote.roofSquares}</span>
-            <span className="quote-stat__label">Squares</span>
-          </div>
-          <div className="quote-stat">
-            <span className="quote-stat__value">{quote.pitchOver12}/12</span>
-            <span className="quote-stat__label">{quote.pitchCategory} Pitch</span>
-          </div>
+        <div className="kq-stat">
+          <span className="kq-stat__label">{COPY.squaresLabel}</span>
+          <span className="kq-stat__value">{quote.roofSquares}</span>
         </div>
-
-        <div className="quote-material">
-          <strong>Includes:</strong> {quote.materialNote}
+        <div className="kq-stat">
+          <span className="kq-stat__label">{COPY.pitchLabel}</span>
+          <span className="kq-stat__value">{quote.pitchOver12}/12</span>
+          <span className="kq-stat__unit">{quote.pitchCategory}</span>
         </div>
       </div>
-
-      <div className="divider" />
-
-      <div className="lead-section__title">Want an exact quote?</div>
-      <p className="lead-section__subtitle">
-        Share your info and we'll follow up with a detailed, no-obligation estimate.
-      </p>
-
-      {error && <div className="error-msg">{error}</div>}
-
-      <form onSubmit={handleSubmit}>
-        <div className="form-group">
-          <label htmlFor="name">Full Name</label>
-          <input
-            id="name"
-            type="text"
-            className="input"
-            placeholder="John Smith"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            disabled={loading}
-            autoComplete="name"
-          />
+      <p className="kq-caption">{COPY.preliminaryMeasure}</p>
+      <div className="kq-tiers">
+        <TierCard tier="hdz" price={quote.hdzEstimate} />
+        <TierCard tier="uhdz" price={quote.uhdzEstimate} />
+      </div>
+      <details
+        className="kq-includes"
+        open={includesOpen}
+        onToggle={(event) => {
+          setIncludesOpen(event.currentTarget.open);
+          postDocumentHeight();
+        }}
+      >
+        <summary>{COPY.includesTitle}</summary>
+        <ul>
+          {QUOTE_INCLUDES.map((item) => (
+            <li key={item.text}>
+              {item.href && item.linkText ? (
+                <>
+                  {`${item.text} `}
+                  <a href={item.href} target="_blank" rel="noopener noreferrer">{item.linkText}</a>
+                </>
+              ) : item.text}
+            </li>
+          ))}
+        </ul>
+      </details>
+      <section className="kq-next">
+        <h3>{COPY.nextTitle}</h3>
+        <p>{COPY.nextBody}</p>
+        <div className="kq-actions">
+          <a className="kq-btn kq-btn--primary" href={CONTACT_URL} target="_blank" rel="noopener">
+            {COPY.schedule}
+          </a>
+          <a className="kq-btn kq-btn--outline" href={PHONE_HREF}>{COPY.callPhone}</a>
         </div>
-        <div className="form-group">
-          <label htmlFor="email">Email</label>
-          <input
-            id="email"
-            type="email"
-            className="input"
-            placeholder="john@example.com"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            disabled={loading}
-            autoComplete="email"
-          />
-        </div>
-        <div className="form-group">
-          <label htmlFor="phone">Phone</label>
-          <input
-            id="phone"
-            type="tel"
-            className="input"
-            placeholder="(919) 555-1234"
-            value={phone}
-            onChange={(e) => setPhone(e.target.value)}
-            disabled={loading}
-            autoComplete="tel"
-          />
-        </div>
-        <button type="submit" className="btn btn--secondary" disabled={loading}>
-          {loading && <span className="spinner" />}
-          {loading ? 'Submitting...' : 'Get My Detailed Estimate'}
-        </button>
-      </form>
-    </div>
+      </section>
+      <p className="kq-disclaimer">{COPY.disclaimer}</p>
+      <TrustBar />
+      <p className="kq-elite">{`${GAF_MASTER_ELITE_LABEL} ID ${GAF_CONTRACTOR_ID}`}</p>
+      <div className="kq-restart">
+        <button type="button" className="kq-textlink" onClick={onStartOver}>{COPY.startOver}</button>
+        <a className="kq-textlink" href={PHONE_HREF}>{COPY.callLabel}</a>
+      </div>
+    </>
   );
 }

@@ -17,6 +17,8 @@ export interface QuoteResponse {
     roofSquares: number;
     totalAreaSqFt: number;
     wasteFactor: number;
+    hdzEstimate: number;
+    uhdzEstimate: number;
     lowEstimate: number;
     highEstimate: number;
     avgPitchDegrees: number;
@@ -30,4 +32,4 @@ export interface FullQuoteData extends QuoteResponse {
   address: string;
 }
 
-export type Step = 'address' | 'confirm' | 'quote' | 'thankyou';
+export type Step = 'address' | 'confirm' | 'gate' | 'quote';
