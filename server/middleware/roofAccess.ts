@@ -25,6 +25,8 @@ const PUBLIC_WIDGET_ROUTES = new Set([
   'GET /maps-key',
   'POST /geocode',
   'POST /quote',
+  'POST /quote-lead',
+  'POST /quote-reveal',
 ]);
 
 export function isPublicWidgetRoute(method: string, path: string): boolean {

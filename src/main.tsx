@@ -9,6 +9,7 @@ import LoginPage from './pages/LoginPage';
 import ReportsPage from './pages/ReportsPage';
 import ReportDetailPage from './pages/ReportDetailPage';
 import './styles.css';
+import './quote.css';
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>

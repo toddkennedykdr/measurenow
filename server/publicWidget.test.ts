@@ -162,8 +162,11 @@ describe('public quote widget', { concurrency: false }, () => {
         body: JSON.stringify({ lat: located.lat, lng: located.lng }),
       }));
       assert.equal(quote.status, 200);
-      const quoted = JSON.parse(quote.text) as { quote: { lowEstimate: number } };
-      assert.equal(typeof quoted.quote.lowEstimate, 'number');
+      const quoted = JSON.parse(quote.text) as { quoteId?: string; quote?: unknown };
+      assert.equal(typeof quoted.quoteId, 'string');
+      assert.equal(quoted.quote, undefined);
+      assert.equal(quote.text.includes('lowEstimate'), false);
+      assert.equal(quote.text.includes('hdzEstimate'), false);
 
       assert.equal(solarKeyUsedOnServer, true);
       assert.deepEqual(outbound, [
